@@ -226,6 +226,8 @@ section.block .sub { color: var(--muted); margin: 0 0 22px; max-width: 70ch; }
 .tags { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow: hidden; }
 .ptag { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font-size: 12px; color: var(--text); background: rgba(16,25,21,.78); border: 1px solid var(--line-2); border-radius: 6px; padding: 3px 8px; }
 .ptag::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 14px; background: var(--line-2); }
+.ptag.sel { background: rgba(243,215,166,.95); color: #1b1a14; border-color: #f3d7a6; font-weight: 600; z-index: 2; }
+.ptag.sel::after { background: #f3d7a6; }
 #trBranches { position: absolute; left: 0; right: 0; top: 34px; height: 0; overflow: visible; }
 #trBranches svg { overflow: visible; display: block; }
 #trBranches path.grow { stroke-dashoffset: var(--len); animation: grow 1.1s ease-out forwards; }
@@ -311,6 +313,8 @@ details.adv > summary:hover { color: var(--text); }
 .seg.strong button { font-size: 13px; padding: 6px 12px; font-weight: 500; }
 .seg.strong button.on { background: var(--accent); color: #0f1a14; }
 .seg button[disabled] { opacity: .4; cursor: not-allowed; }
+.mapzoom { position: absolute; right: 14px; bottom: 14px; display: flex; gap: 6px; z-index: 3; }
+#labMap { touch-action: none; cursor: grab; }
 .glnote { background: rgba(16,25,21,.9); border: 1px solid var(--line-2); border-radius: var(--r-s); padding: 6px 10px; font-size: 12.5px; color: var(--muted); max-width: 280px; }
 .coach { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); z-index: 6; background: rgba(28,41,35,.97); border: 1px solid var(--event); border-radius: 12px; padding: 14px 16px; box-shadow: 0 14px 40px rgba(0,0,0,.45); }
 .coach .ck, .tourbar .ck { font-family: var(--f-mono); font-size: 11.5px; letter-spacing: .08em; color: var(--event); }
@@ -529,7 +533,8 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
   </nav>
   <div class="scene" id="labScene">
     <canvas id="labCanvas" tabindex="0" aria-label="3D 생태계 장면. 생물이나 지형을 눌러 선택"></canvas>
-    <canvas id="labMap" hidden aria-label="2D 상단 지도"></canvas>
+    <canvas id="labMap" hidden aria-label="2D 상단 지도. 휠이나 +/− 버튼으로 확대, 끌어서 이동, 눌러서 선택"></canvas>
+    <div class="mapzoom" id="mapZoom" hidden role="group" aria-label="지도 확대"><button class="btn icon" data-z="in" aria-label="확대">+</button><button class="btn icon" data-z="out" aria-label="축소">−</button><button class="btn sm" data-z="fit">전체</button></div>
     <div class="tags" id="labTags"></div>
     <div class="ov tl"><div class="daybadge"><div><div class="eyebrow" style="font-size:10px">DAY</div><div class="d" id="sDay">0</div></div><div><div id="sDate" style="font-size:13px">5월 1일</div><div class="w" id="sWx"></div></div></div><span id="sRO"></span></div>
     <div class="ov tr"><div class="seg strong" id="viewSeg" role="group" aria-label="보기 방식"><button data-view="3d" class="on" aria-pressed="true">입체 보기</button><button data-view="map" aria-pressed="false">지도 보기</button></div><div class="seg" id="camSeg" role="group" aria-label="카메라 각도"><button data-cam="diorama" class="on">기본 각도</button><button data-cam="top">위에서</button><button data-cam="close">가까이</button><button data-cam="follow">따라가기</button></div><span class="glnote" id="glNote" hidden>이 기기에서는 입체 보기를 쓸 수 없어 지도 보기로 보여 드려요.</span></div>

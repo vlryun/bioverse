@@ -2,7 +2,7 @@
 import { PRESETS, SPECIES, VARS, EVENTS, METRICS, N, MAX_DAY, CATALOG_ECO, CATALOG_VARS, CATALOG_EVENTS, LIVE_VAR_NOS, LIVE_EVENT_NOS } from './data.js';
 import { createState, tick, metricsOf, cloneState, hashState, dateLabel, MODEL_VERSION, getTerrain, canopyFrac, thetaOf, cellDO, wetCell } from './sim.js';
 
-let Diorama = null, drawMap = null;
+let Diorama = null, drawMap = null, mapPick = null, focusView = null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -208,7 +208,7 @@ function loop(now) {
   if ((++frameN) % 3 === 0) for (const [k, sel] of [['hero', '#heroTags'], ['lab', '#labTags'], ['A', '#tagsA'], ['B', '#tagsB']]) {
     const s = scenes[k], box = $(sel); if (!s || !box || !s.st) continue;
     if ((k === 'lab' && App.mode2d) || ((k === 'A' || k === 'B') && App.an.map)) { box.innerHTML = ''; continue; }
-    box.innerHTML = s.anchors().map(a => `<span class="ptag" style="left:${a.x.toFixed(0)}px;top:${a.y.toFixed(0)}px">${esc(a.txt)}</span>`).join('');
+    box.innerHTML = s.anchors().map(a => `<span class="ptag${a.sel ? ' sel' : ''}" style="left:${a.x.toFixed(0)}px;top:${a.y.toFixed(0)}px">${esc(a.txt)}</span>`).join('');
   }
   requestAnimationFrame(loop);
 }
@@ -294,6 +294,7 @@ function enterLab() {
     s.setState(stateAt(w, App.viewDay));
     restoreLabCam(s, App.labCam);
     if (App.sel) s.select(App.sel);
+    s.onSelLost = (manual) => { if (!manual) toast('선택한 동물이 이 날짜에는 없어 전체 보기로 돌아왔어요.'); $$('#camSeg button').forEach(x => x.classList.toggle('on', x.dataset.cam === 'diorama')); };
     $$('#camSeg button').forEach(x => x.classList.toggle('on', x.dataset.cam === s.camMode));
   } else { App.mode2d = true; }
   set2D(App.mode2d);
@@ -333,7 +334,14 @@ function bindLabOnce() {
   const cv = $('#labCanvas'); let down = null;
   cv.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
   cv.addEventListener('pointerup', e => { if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return; const s = scenes.lab; if (!s) return; const hit = s.pick(e.clientX, e.clientY); onPick(hit); });
-  $('#labMap').addEventListener('click', e => { const c = e.target, r = c.getBoundingClientRect(); const sz = Math.min(r.width, r.height); const ox = (r.width - sz) / 2, oy = (r.height - sz) / 2; const x = Math.floor((e.clientX - r.left - ox) / sz * N), y = Math.floor((e.clientY - r.top - oy) / sz * N); if (x >= 0 && y >= 0 && x < N && y < N) onPick({ type: 'cell', i: y * N + x, x, y }); });
+  // 지도 보기: 휠·버튼으로 확대, 끌어서 이동, 눌러서 동물·격자 선택
+  const mp = $('#labMap'); let mdown = null;
+  const mapXY = e => { const r = mp.getBoundingClientRect(); return [(e.clientX - r.left) * mp.width / r.width, (e.clientY - r.top) * mp.height / r.height]; };
+  mp.addEventListener('pointerdown', e => { mdown = { x: e.clientX, y: e.clientY, v: { ...(App.mapView || { x0: 0, y0: 0, size: N }) }, moved: false }; mp.setPointerCapture(e.pointerId); });
+  mp.addEventListener('pointermove', e => { if (!mdown || !App.mapTf) return; const dx = e.clientX - mdown.x, dy = e.clientY - mdown.y; if (Math.hypot(dx, dy) > 5) mdown.moved = true; if (!mdown.moved || mdown.v.size >= N) return; const k = mp.width / mp.getBoundingClientRect().width / App.mapTf.s; App.mapView = clampView({ ...mdown.v, x0: mdown.v.x0 - dx * k, y0: mdown.v.y0 - dy * k }); drawLabMap(); });
+  mp.addEventListener('pointerup', e => { const d = mdown; mdown = null; if (!d || d.moved || !App.mapTf || !mapPick) return; const [px, py] = mapXY(e); onPick(mapPick(App.mapTf, stateAt(curW(), App.viewDay), px, py)); });
+  mp.addEventListener('wheel', e => { e.preventDefault(); if (!App.mapTf) return; const [px, py] = mapXY(e); zoomMap(e.deltaY > 0 ? 1.18 : 1 / 1.18, px, py); }, { passive: false });
+  $$('#mapZoom button').forEach(b => b.onclick = () => { const z = b.dataset.z; if (z === 'fit') { App.mapView = null; drawLabMap(); return; } zoomMap(z === 'in' ? 1 / 1.4 : 1.4, mp.width / 2, mp.height / 2); });
   addEventListener('resize', () => { for (const k in scenes) scenes[k].resize(); if (route === 'lab' && App.mode2d) drawLabMap(); if (route === 'analysis') setAnDay(App.an.day); });
   document.addEventListener('click', e => { if (!e.target.closest('.forkpop, .cmppop, #tFork, #tCompare, #track')) hidePops(); });
   addEventListener('keydown', e => {
@@ -349,14 +357,20 @@ function set2D(on) {
   $$('#viewSeg button').forEach(b => { const v = b.dataset.view === 'map' ? App.mode2d : !App.mode2d; b.classList.toggle('on', v); b.setAttribute('aria-pressed', v); if (b.dataset.view === '3d') { b.disabled = !scenes.lab; b.title = scenes.lab ? '' : '이 기기에서는 입체 보기를 쓸 수 없어요'; } });
   $('#camSeg').hidden = App.mode2d;
   $('#glNote').hidden = !!scenes.lab;
-  $('#labCanvas').hidden = App.mode2d; $('#labMap').hidden = !App.mode2d; if (App.mode2d) drawLabMap();
+  $('#labCanvas').hidden = App.mode2d; $('#labMap').hidden = !App.mode2d; $('#mapZoom').hidden = !App.mode2d; if (App.mode2d) drawLabMap();
   renderLegend();
+}
+function clampView(v) { const size = clamp(v.size, 6, N); return { size, x0: clamp(v.x0, 0, N - size), y0: clamp(v.y0, 0, N - size) }; }
+function zoomMap(f, px, py) {
+  const tf = App.mapTf; if (!tf) return; const v = App.mapView || { x0: 0, y0: 0, size: N };
+  const cx = (px - tf.ox) / tf.s, cy = (py - tf.oy) / tf.s, size = clamp(v.size * f, 6, N), k = size / v.size;
+  App.mapView = size >= N ? null : clampView({ size, x0: cx - (cx - v.x0) * k, y0: cy - (cy - v.y0) * k }); drawLabMap();
 }
 function drawLabMap() {
   const c = $('#labMap'); if (!c.clientWidth) return; c.width = c.clientWidth * (devicePixelRatio || 1); c.height = c.clientHeight * (devicePixelRatio || 1);
   if (!drawMap) return; const st = stateAt(curW(), App.viewDay);
-  drawMap(c, st, App.labDiff ? { diff: App.labDiff, side: 'A', emph: true } : {});
-  if (App.sel && App.sel.type === 'cell') { const x = c.getContext('2d'), s = Math.min(c.width, c.height) / N, ox = (c.width - s * N) / 2, oy = (c.height - s * N) / 2; x.strokeStyle = '#fff'; x.lineWidth = 2; x.strokeRect(ox + App.sel.x * s, oy + App.sel.y * s, s, s); }
+  const tf = App.mapTf = drawMap(c, st, { ...(App.labDiff ? { diff: App.labDiff, side: 'A', emph: true } : {}), view: App.mapView, sel: App.sel });
+  if (App.sel && App.sel.type === 'cell') { const x = c.getContext('2d'); x.strokeStyle = '#fff'; x.lineWidth = 2; x.strokeRect(tf.ox + App.sel.x * tf.s, tf.oy + App.sel.y * tf.s, tf.s, tf.s); }
 }
 // 물가 강조: 지금 물이 있는 격자를 잠깐 윤곽선으로
 function flashWater() {
@@ -454,7 +468,7 @@ function renderTimeline() {
 function renderLegend() {
   const w = curW(); if (!w) return; const P = PRESETS[w.pid];
   if (App.mode2d) {
-    $('#legend').innerHTML = `<span><i style="background:#5f97b8"></i>물</span><span><i style="background:#5f8a4c"></i>식생</span><span><i style="background:#b59c72"></i>드러난 바닥</span><span><i style="background:#e7e2d4;border-radius:50%"></i>동물</span>`;
+    $('#legend').innerHTML = `<span><i style="background:#5a97a0"></i>물</span><span><i style="background:#5b7a3a;border-radius:50%"></i>나무 수관</span><span><i style="background:transparent;border:1.5px dashed #9fb89a"></i>숲 가장자리</span><span><i style="background:#a39a6e"></i>열린 땅</span><span><i style="background:#c2a77a"></i>드러난 바닥</span>`;
     return;
   }
   const items = P.species.filter(k => SPECIES[k].unit === 'agent').map(k => `<span><i style="background:${SPECIES[k].color}"></i>${SPECIES[k].name}</span>`);
@@ -887,6 +901,7 @@ function enterAnalysis() {
     <input type="range" id="anDay" min="0" max="${Math.max(A.state.day, B.state.day)}" value="${App.an.day}" aria-label="비교 날짜">
     <div class="seg" id="anView" role="group" aria-label="보기 방식"><button data-v="3d">입체 보기</button><button data-v="map">지도 보기</button></div>
     <label class="chip" style="cursor:pointer"><input type="checkbox" id="anDiff" ${App.an.diff !== false ? 'checked' : ''} style="margin:0"> 차이 표시</label>
+    ${A.pid === 'forest' ? `<label class="chip" style="cursor:pointer" title="두 장면과 지도를 같은 물가 영역·같은 각도로 맞춥니다"><input type="checkbox" id="anShore" ${App.an.shore !== false ? 'checked' : ''} style="margin:0"> 물가에 맞춤</label>` : ''}
   </div>
   <div class="abtabs" role="tablist" aria-label="보는 세계"><button role="tab" data-tab="A" id="tabA" aria-controls="scA">A · 기준 세계</button><button role="tab" data-tab="B" id="tabB" aria-controls="scB">B · 실험 세계</button></div>
   <div class="twin">
@@ -906,6 +921,10 @@ function enterAnalysis() {
   }
   const sa = mkScene('A', $('#cvA'), A.pid, { zoom: 1.3 }), sb = sa ? mkScene('B', $('#cvB'), B.pid, { zoom: 1.3 }) : null;
   if (sa && sb) { let lock = false; sa.onCam = () => { if (lock) return; lock = true; sb.copyCamera(sa); lock = false; }; sb.onCam = () => { if (lock) return; lock = true; sa.copyCamera(sb); lock = false; }; }
+  const shoreOn = () => A.pid === 'forest' && App.an.shore !== false;
+  const applyShore = () => { if (sa) { sa.focusShore(shoreOn()); if (sb) sb.copyCamera(sa); } };
+  applyShore();
+  if ($('#anShore')) $('#anShore').onchange = e => { App.an.shore = e.target.checked; applyShore(); setAnDay(App.an.day); };
   setAnView(App.an.map || !sb);
   $$('#anView button').forEach(b => b.onclick = () => setAnView(b.dataset.v === 'map'));
   setAnTab(App.an.tab || 'B', true);
@@ -983,7 +1002,7 @@ function setAnDay(d) {
 }
 function drawAnMaps(sa, sb, df) {
   const emph = App.an.emphUntil && performance.now() < App.an.emphUntil;
-  for (const [k, st] of [['A', sa], ['B', sb]]) { const c = $('#m' + k); if (!c || !c.clientWidth || !drawMap) continue; c.width = c.clientWidth * (devicePixelRatio || 1); c.height = c.clientHeight * (devicePixelRatio || 1); drawMap(c, st, { diff: df, side: k, emph }); }
+  for (const [k, st] of [['A', sa], ['B', sb]]) { const c = $('#m' + k); if (!c || !c.clientWidth || !drawMap) continue; c.width = c.clientWidth * (devicePixelRatio || 1); c.height = c.clientHeight * (devicePixelRatio || 1); drawMap(c, st, { diff: df, side: k, emph, view: st.pid === 'forest' && App.an.shore !== false && focusView ? focusView(st.pid, 16) : null }); }
 }
 function emphDiff() {
   for (const k of ['A', 'B']) scenes[k] && scenes[k].emphasizeDiff(2600);
@@ -1159,7 +1178,8 @@ let toastT; function toast(msg) { const t = $('#toast'); t.textContent = msg; t.
 $('#ctaExample').onclick = () => startTour('home');
 $('#ctaLab').onclick = e => { e.preventDefault(); location.hash = '#guide'; };
 (async function boot() {
-  try { const m = await import('./scene.js'); Diorama = m.Diorama; drawMap = m.drawMap; }
+  try { const mm = await import('./map2d.js'); drawMap = mm.drawMap; mapPick = mm.mapPick; focusView = mm.focusView; } catch (e) { console.warn('2D 지도 모듈 오류', e); }
+  try { const m = await import('./scene.js'); Diorama = m.Diorama; }
   catch (e) { console.warn('3D 모듈을 불러오지 못해 2D 지도로 표시합니다.', e); }
   if (!load()) { seedStarter(); save(true); }
   go(); requestAnimationFrame(loop);

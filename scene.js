@@ -160,7 +160,7 @@ export class Diorama {
     this.camMode = 'diorama'; this.setCamDiorama();
     if (!opts.noControls) {
       const ct = this.controls = new OrbitControls(this.camera, canvas);
-      ct.enableDamping = true; ct.dampingFactor = 0.08; ct.minDistance = 1.2; ct.maxDistance = 160; ct.maxPolarAngle = 1.45; ct.zoomToCursor = true; ct.target.copy(this.camTarget);
+      ct.enableDamping = true; ct.dampingFactor = 0.08; ct.minDistance = 1.2; ct.maxDistance = 160; ct.maxPolarAngle = opts.maxPolar || 1.45; ct.zoomToCursor = true; ct.target.copy(this.camTarget);
       ct.addEventListener('change', () => this.onCam && this.onCam()); ct.update();
     }
     this.alpha = 1; this.sel = null;

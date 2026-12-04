@@ -255,7 +255,9 @@ function loop(now) {
   if ((++frameN) % 3 === 0) for (const [k, sel] of [['hero', '#heroTags'], ['lab', '#labTags'], ['A', '#tagsA'], ['B', '#tagsB']]) {
     const s = scenes[k], box = $(sel); if (!box) continue;
     if (!s || !s.st || (k === 'lab' && App.mode2d) || ((k === 'A' || k === 'B') && App.an.map)) { if (box.innerHTML) box.innerHTML = ''; continue; } // 장면이 없으면 이전 세계의 표지도 지운다
-    box.innerHTML = s.anchors().map(a => `<span class="ptag${a.sel ? ' sel' : ''}" style="left:${a.x.toFixed(0)}px;top:${a.y.toFixed(0)}px">${esc(a.txt)}</span>`).join('');
+    let an = s.anchors();
+    if (k === 'hero') { const hc = $('.hero-copy'), sr = box.getBoundingClientRect(); if (hc) { const r = hc.getBoundingClientRect(), x1 = r.right - sr.left + 60, y1 = r.bottom - sr.top + 24; an = an.filter(a => !(a.x < x1 && a.y < y1)); } } // 브랜드 문구 위에는 장면 표지를 띄우지 않는다
+    box.innerHTML = an.map(a => `<span class="ptag${a.sel ? ' sel' : ''}" style="left:${a.x.toFixed(0)}px;top:${a.y.toFixed(0)}px">${esc(a.txt)}</span>`).join('');
   }
   requestAnimationFrame(loop);
 }
@@ -266,7 +268,7 @@ function renderHome() {
   $('#mver').textContent = MODEL_VERSION;
   const c = $('#heroCanvas');
   heroW = { st: createState('forest', 'hero-01'), inputs: [] };
-  const s = mkScene('hero', c, 'forest', { zoom: 1.12, shiftX: 0.1 });
+  const s = mkScene('hero', c, 'forest', { zoom: 1.12, shiftX: 0.1, maxPolar: 1.2 });
   if (s) { s.setState(heroW.st); if (s.controls) { s.controls.autoRotate = !RM; s.controls.autoRotateSpeed = 0.6; s.controls.enableZoom = false; } }
   else drawFallback(c, heroW.st);
   heroInfo(); heroCtas();

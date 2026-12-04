@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { N, SPECIES, PRESETS } from './data.js';
-import { getTerrain, canopyFrac, thetaOf, cellDO } from './sim.js';
+import { getTerrain, canopyFrac, thetaOf, cellDO, wetCell } from './sim.js';
 
 const NN = N * N;
 const C = (h) => new THREE.Color(h);
@@ -348,6 +348,7 @@ export class Diorama {
       p.needsUpdate = true; this.smoke.material.color.set(Math.sin(time * 8) > 0 ? 0x6b6762 : 0x77706a);
     }
     if (this.controls && this.camMode !== 'follow') this.controls.update(); else if (this.controls) this.controls.update();
+    if (this.diffM) { const on = this.diffEmph && performance.now() < this.diffEmph; const p = on ? 0.5 + 0.5 * Math.sin(performance.now() / 110) : 0; this.diffM.material.opacity = Math.min(1, this.diffBaseOp + p * 0.5); this.diffO.material.color.set(on && p > 0.5 ? 0xffffff : 0xF3D7A6); }
     this.renderer.render(this.scene, this.camera);
   }
   updateSelectionStatic() {
@@ -376,21 +377,41 @@ export class Diorama {
     return null;
   }
   select(s) { this.sel = s; this.selPos = null; this.updateSelectionStatic(); }
-  // 비교: kind 1 = A에선 물, B에선 드러난 바닥 / kind 2 = 지표 차이 큰 격자
-  setDiff(kind) {
+  // 비교: kind 1 = A에선 물, B에선 드러난 바닥 / 3 = B에서만 잠김 / 2 = 지표 차이 큰 격자
+  // side 'A' → 원래 물가 경계(윤곽선 + 옅은 채움), side 'B' → 드러난 바닥(채움 + 윤곽선)
+  setDiff(kind, opts = {}) {
+    const side = opts.side || 'B';
     if (!this.diffM) {
       const m = new THREE.InstancedMesh(new THREE.BoxGeometry(0.96, 0.06, 0.96), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthTest: false, depthWrite: false }), NN);
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(NN * 3), 3); m.renderOrder = 12; m.frustumCulled = false; this.scene.add(m); this.diffM = m;
+      const o = new THREE.InstancedMesh(new THREE.BoxGeometry(1.04, 0.1, 0.13), new THREE.MeshBasicMaterial({ color: 0xF3D7A6, transparent: true, opacity: 1, depthTest: false, depthWrite: false }), NN * 4);
+      o.renderOrder = 13; o.frustumCulled = false; this.scene.add(o); this.diffO = o;
     }
-    const d = this.dummy, m = this.diffM, st = this.st, c1 = C('#D5AD72'), c2 = C('#C97872');
+    const d = this.dummy, m = this.diffM, st = this.st, c1 = C('#D5AD72'), c2 = C('#C97872'), c3 = C('#8AB6CF');
+    const hOf = i => Math.max(this.T.elev[i] * this.vs, st && st.pondL != null && this.T.pond && this.T.pond[i] ? st.pondL * this.vs : -99, st && st.L != null && this.pid !== 'forest' ? st.L * this.vs : -99) + 0.08;
+    let cx = 0, cy = 0, cn = 0, top = -99;
     for (let i = 0; i < NN; i++) {
-      const k = kind ? kind[i] : 0, x = i % N, y = (i / N) | 0;
-      const h = Math.max(this.T.elev[i] * this.vs, st && st.pondL != null && this.T.pond && this.T.pond[i] ? st.pondL * this.vs : -99, st && st.L != null && this.pid !== 'forest' ? st.L * this.vs : -99) + 0.08;
-      d.position.set(this.wx(x + 0.5), h, this.wz(y + 0.5)); d.rotation.set(0, 0, 0); d.scale.setScalar(k ? 1 : 0.0001); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
-      const c = k === 1 ? c1 : k === 3 ? C('#8AB6CF') : c2; m.instanceColor.setXYZ(i, c.r, c.g, c.b);
+      let k = kind ? kind[i] : 0; const x = i % N, y = (i / N) | 0;
+      if (k === 1) { cx += x + 0.5; cy += y + 0.5; cn++; top = Math.max(top, hOf(i)); }
+      if (side === 'A' && k === 3) k = 0;
+      d.position.set(this.wx(x + 0.5), hOf(i), this.wz(y + 0.5)); d.rotation.set(0, 0, 0); d.scale.setScalar(k ? 1 : 0.0001); d.updateMatrix(); m.setMatrixAt(i, d.matrix);
+      const c = k === 1 ? c1 : k === 3 ? c3 : c2; m.instanceColor.setXYZ(i, c.r, c.g, c.b);
     }
+    const o = this.diffO; let n = 0;
+    if (kind) for (let i = 0; i < NN; i++) {
+      if (kind[i] !== 1) continue; const x = i % N, y = (i / N) | 0, h = hOf(i) + 0.04;
+      for (const [dx, dy, rot] of [[0, -1, 0], [0, 1, 0], [-1, 0, 1], [1, 0, 1]]) {
+        const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < N && ny < N && kind[ny * N + nx] === 1) continue;
+        d.position.set(this.wx(x + 0.5 + dx * 0.5), h, this.wz(y + 0.5 + dy * 0.5)); d.rotation.set(0, rot ? Math.PI / 2 : 0, 0); d.scale.setScalar(1); d.updateMatrix(); o.setMatrixAt(n++, d.matrix);
+      }
+    }
+    o.count = n; o.instanceMatrix.needsUpdate = true;
     m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true;
+    this.diffSide = side; this.diffLabel = opts.label || (side === 'A' ? '원래 물가 경계' : '드러난 물가'); this.diffBaseOp = side === 'A' ? 0.28 : 0.85; m.material.opacity = this.diffBaseOp;
+    this.diffC = cn ? [cx / cn, cy / cn, top / this.vs] : null;
   }
+  emphasizeDiff(ms = 2400) { this.diffEmph = performance.now() + ms; }
+
   // 장면 라벨: 공간을 읽게 하는 지점들의 화면 좌표
   anchors() {
     const T = this.T, st = this.st, out = [];
@@ -404,10 +425,12 @@ export class Diorama {
       const depth = (st.pondL - T.pondBottom);
       add('pond', `웅덩이 수심 ${depth.toFixed(2)} m`, pc % N + 0.5, ((pc / N) | 0) - 1.5, st.pondL + 0.4);
       add('cut', '지형 단면 · 표토 → 기반암', 3, N - 0.2, -1.2);
+      if (this.diffC) add('diff', this.diffLabel, this.diffC[0], this.diffC[1] + 1.2, this.diffC[2] + 1.6);
     } else if (this.pid === 'wetland' && st) {
       add('chan', `수로 · 수위 ${st.L.toFixed(2)} m`, 0.46 * N, N * 0.62, st.L * this.vs + 0.6);
       add('ox', '우각호', 0.78 * N, 0.34 * N, st.L * this.vs + 0.6);
       add('cut', '지형 단면', 3, N - 0.2, -1.2);
+      if (this.diffC) add('diff', this.diffLabel, this.diffC[0], this.diffC[1], this.diffC[2] + 1.2);
     } else if (st) {
       add('deep', `심수층 DO ${st.DOb.toFixed(1)} mg/L`, N / 2, 0.66 * N, 0.6);
       add('lit', '얕은 연안 · 마름', N / 2 - 10, 0.6 * N, 0.8);
@@ -421,16 +444,43 @@ const ci2 = (x, y) => clamp(y | 0, 0, N - 1) * N + clamp(x | 0, 0, N - 1);
 const thetaOfWet = (st, i) => 10 + 30 * st.W[i] / 150;
 
 // ---------- 2D 상단 지도 (저사양·모션 감소 대체, 썸네일) ----------
-export function drawMap(cv, st) {
+export const MAP_COLORS = { water: '#5f97b8', veg: '#4f7a45', bare: '#b59c72', fire: '#e0632e', burnt: '#2a2420' };
+// opts: { diff: Uint8Array, side: 'A'|'B', emph: bool, agents: bool }
+export function drawMap(cv, st, opts = {}) {
   const ctx = cv.getContext('2d'), W = cv.width, H = cv.height, s = Math.min(W, H) / N, T = getTerrain(st.pid);
   ctx.clearRect(0, 0, W, H);
-  const ox = (W - s * N) / 2, oy = (H - s * N) / 2;
+  const ox = (W - s * N) / 2, oy = (H - s * N) / 2, kind = opts.diff, side = opts.side || 'B';
   for (let i = 0; i < NN; i++) {
     const x = i % N, y = (i / N) | 0; let c;
-    if (st.pid === 'forest') { const u = clamp(st.und[i] / 230), cf = canopyFrac(st, i); c = st.fire[i] === 2 ? '#2a2420' : st.fire[i] === 1 ? '#e0632e' : `rgb(${110 - 60 * u - 20 * cf | 0},${90 + 60 * u + 20 * cf | 0},${50 + 10 * u | 0})`; }
-    else if (st.pid === 'wetland') { const dd = st.L - T.elev[i], cv2 = st.cov.phragmites[i] + st.cov.typha[i] + st.cov.zizania[i]; c = dd > 0 ? `rgb(${60 + 60 * cv2 | 0},${110 + 40 * cv2 | 0},${150 - 70 * cv2 | 0})` : `rgb(${150 - 40 * cv2 | 0},${140 + 10 * cv2 | 0},${90 | 0})`; }
-    else { const dd = st.L - T.elev[i]; c = dd > 0 ? (st.duck[i] > 0.3 ? '#7cbf4e' : `rgb(${40 + st.Mc | 0},${100 + Math.min(80, st.Mc * 2) | 0},${160 - Math.min(80, dd * 10) | 0})`) : '#6f9350'; }
+    if (st.pid === 'forest') {
+      const u = clamp(st.und[i] / 230), cf = canopyFrac(st, i);
+      if (st.fire[i] === 2) c = MAP_COLORS.burnt; else if (st.fire[i] === 1) c = MAP_COLORS.fire;
+      else if (wetCell(st, i)) { const dd = T.pond && T.pond[i] ? clamp((st.pondL - T.elev[i]) / 1.2) : 0.2; c = `rgb(${80 - 30 * dd | 0},${140 - 30 * dd | 0},${185 - 10 * dd | 0})`; }
+      else if ((T.pond && T.pond[i]) || T.stream[i]) c = MAP_COLORS.bare;
+      else c = `rgb(${96 - 40 * u - 20 * cf | 0},${104 + 50 * u + 20 * cf | 0},${58 + 10 * u | 0})`;
+    }
+    else if (st.pid === 'wetland') { const dd = st.L - T.elev[i], cv2 = st.cov.phragmites[i] + st.cov.typha[i] + st.cov.zizania[i]; c = dd > 0.03 ? (cv2 > 0.35 ? `rgb(${70 + 40 * cv2 | 0},${120 + 30 * cv2 | 0},${120 - 40 * cv2 | 0})` : MAP_COLORS.water) : dd > -0.25 && cv2 < 0.2 ? MAP_COLORS.bare : `rgb(${110 - 30 * cv2 | 0},${130 + 10 * cv2 | 0},76)`; }
+    else { const dd = st.L - T.elev[i]; c = dd > 0 ? (st.duck[i] > 0.3 ? '#7cbf4e' : `rgb(${40 + st.Mc | 0},${100 + Math.min(80, st.Mc * 2) | 0},${160 - Math.min(80, dd * 10) | 0})`) : dd > -0.6 ? MAP_COLORS.bare : '#6f9350'; }
     ctx.fillStyle = c; ctx.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
   }
-  for (const a of st.agents) { ctx.fillStyle = SPECIES[a.sp].color; ctx.beginPath(); ctx.arc(ox + a.x * s, oy + a.y * s, Math.max(1.2, s * 0.32), 0, 6.283); ctx.fill(); }
+  if (kind) {
+    for (let i = 0; i < NN; i++) {
+      const k = kind[i]; if (!k) continue; const x = i % N, y = (i / N) | 0;
+      if (k === 1) ctx.fillStyle = side === 'A' ? 'rgba(213,173,114,.25)' : 'rgba(213,173,114,.92)';
+      else if (k === 3) { if (side === 'A') continue; ctx.fillStyle = 'rgba(138,182,207,.85)'; }
+      else ctx.fillStyle = 'rgba(201,120,114,.45)';
+      ctx.fillRect(ox + x * s, oy + y * s, s + 0.5, s + 0.5);
+    }
+    ctx.strokeStyle = opts.emph ? '#ffffff' : '#F3D7A6'; ctx.lineWidth = Math.max(1.5, s * (opts.emph ? 0.28 : 0.16)); ctx.lineCap = 'square'; ctx.beginPath();
+    for (let i = 0; i < NN; i++) {
+      if (kind[i] !== 1) continue; const x = i % N, y = (i / N) | 0, X0 = ox + x * s, Y0 = oy + y * s;
+      const no = (dx, dy) => { const nx = x + dx, ny = y + dy; return !(nx >= 0 && ny >= 0 && nx < N && ny < N && kind[ny * N + nx] === 1); };
+      if (no(0, -1)) { ctx.moveTo(X0, Y0); ctx.lineTo(X0 + s, Y0); }
+      if (no(0, 1)) { ctx.moveTo(X0, Y0 + s); ctx.lineTo(X0 + s, Y0 + s); }
+      if (no(-1, 0)) { ctx.moveTo(X0, Y0); ctx.lineTo(X0, Y0 + s); }
+      if (no(1, 0)) { ctx.moveTo(X0 + s, Y0); ctx.lineTo(X0 + s, Y0 + s); }
+    }
+    ctx.stroke();
+  }
+  if (opts.agents !== false) for (const a of st.agents) { ctx.fillStyle = SPECIES[a.sp].color; ctx.beginPath(); ctx.arc(ox + a.x * s, oy + a.y * s, Math.max(1.2, s * 0.32), 0, 6.283); ctx.fill(); }
 }

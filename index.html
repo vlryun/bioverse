@@ -260,6 +260,7 @@ section.block .sub { color: var(--muted); margin: 0 0 22px; max-width: 70ch; }
 .charts { display: grid; gap: 10px; }
 .chart { border-top: 1px solid var(--line); padding-top: 8px; }
 .chart:first-child { border-top: 0; padding-top: 0; }
+#focusChart .chart .ch > span:first-child { display: none; } #focusChart .chart .ch { justify-content: flex-end; }
 .chart .ch { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; flex-wrap: wrap; }
 .chart .ch .rd { font-family: var(--f-mono); font-size: 12px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
 .chart svg { width: 100%; height: 118px; display: block; cursor: crosshair; touch-action: none; }
@@ -286,8 +287,121 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width
 .status { font-family: var(--f-mono); font-size: 11px; letter-spacing: .06em; }
 .status.live { color: var(--accent); } .status.next { color: var(--faint); }
 
+
+/* ---------------- 공통 상단 메뉴 ---------------- */
+.mainnav { display: flex; gap: 2px; align-items: center; flex-wrap: nowrap; }
+.mainnav a { display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: 999px; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; white-space: nowrap; border: 1px solid transparent; }
+.mainnav a:hover { color: var(--text); background: var(--panel); }
+.mainnav a.on { color: var(--text); background: rgba(143,186,158,.14); border-color: rgba(143,186,158,.55); }
+.topbar .mainnav a { min-height: 30px; font-size: 13.5px; padding: 0 10px; }
+
+/* ---------------- LAB: 접히는 도구 패널 ---------------- */
+#lab:not(.panel-open) { grid-template-columns: 64px minmax(0, 1fr) 0; }
+#lab:not(.panel-open) .side { display: none; }
+.sidehead { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.sidehead b { font-family: var(--f-display); font-size: 15px; }
+.notice { background: rgba(213,173,114,.1); border: 1px solid rgba(213,173,114,.55); color: var(--text); border-radius: var(--r-s); padding: 10px 12px; font-size: 13px; line-height: 1.5; }
+.var .numu { display: inline-flex; align-items: center; gap: 4px; } .var .numu input { width: 74px; } .var .numu small { color: var(--faint); font-size: 11.5px; min-width: 22px; }
+.var .ctl { grid-template-columns: minmax(0, 1fr) auto; }
+.var .pend { font-size: 12.5px; color: var(--event); background: rgba(213,173,114,.08); border-radius: 6px; padding: 5px 8px; }
+.var .pend b { font-family: var(--f-mono); font-weight: 500; }
+details.adv { margin-top: 6px; border-top: 1px solid var(--line); }
+details.adv > summary { cursor: pointer; padding: 10px 0 4px; font-size: 13px; color: var(--muted); }
+details.adv > summary:hover { color: var(--text); }
+.seg.strong button { font-size: 13px; padding: 6px 12px; font-weight: 500; }
+.seg.strong button.on { background: var(--accent); color: #0f1a14; }
+.seg button[disabled] { opacity: .4; cursor: not-allowed; }
+.glnote { background: rgba(16,25,21,.9); border: 1px solid var(--line-2); border-radius: var(--r-s); padding: 6px 10px; font-size: 12.5px; color: var(--muted); max-width: 280px; }
+.coach { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); z-index: 6; background: rgba(28,41,35,.97); border: 1px solid var(--event); border-radius: 12px; padding: 14px 16px; box-shadow: 0 14px 40px rgba(0,0,0,.45); }
+.coach .ck, .tourbar .ck { font-family: var(--f-mono); font-size: 11.5px; letter-spacing: .08em; color: var(--event); }
+.coach h3 { margin: 4px 0 4px; font-family: var(--f-display); font-size: 18px; }
+.coach p { margin: 0; font-size: 14px; color: var(--muted); } .coach p b { color: var(--text); font-weight: 600; }
+.coach .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+.coach .prog { height: 6px; border-radius: 3px; background: var(--bg-2); margin-top: 10px; overflow: hidden; }
+.coach .prog i { display: block; height: 100%; background: var(--b); transition: width .2s; }
+/* 타임라인 */
+.tl-play { display: inline-flex; gap: 6px; align-items: center; }
+.tl-date { display: inline-flex; flex-direction: column; line-height: 1.15; min-width: 92px; }
+.tl-date b { font-family: var(--f-mono); font-size: 18px; font-weight: 500; white-space: nowrap; }
+.tl-date span { font-size: 12px; color: var(--muted); }
+.pastnote { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--water); background: rgba(138,182,207,.1); border: 1px solid rgba(138,182,207,.45); border-radius: var(--r-s); padding: 3px 4px 3px 10px; }
+.tl .grow { flex: 1; }
+#tFork.hot { background: var(--event); color: #1a140b; font-weight: 600; }
+.cmpbtn { color: var(--muted); }
+.cmpbtn.ready { border-color: var(--water); color: var(--water); background: rgba(138,182,207,.1); font-weight: 600; }
+.tl-more { position: relative; }
+.tl-more > summary { list-style: none; } .tl-more > summary::-webkit-details-marker { display: none; }
+.tl-more-body { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 25; background: var(--panel); border: 1px solid var(--line-2); border-radius: 10px; padding: 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; width: max-content; max-width: 86vw; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.mklabel { position: absolute; top: 24px; transform: translateX(8px); font-family: var(--f-mono); font-size: 10.5px; color: var(--event); white-space: nowrap; pointer-events: none; }
+.track.hint { animation: hint 0.9s ease-in-out 3; border-radius: 6px; }
+@keyframes hint { 50% { box-shadow: 0 0 0 3px rgba(213,173,114,.6); } }
+.forkpop .fp-h span { font-size: 11.5px; color: var(--faint); }
+.cmppop { position: absolute; right: 14px; bottom: calc(100% - 6px); z-index: 25; width: min(320px, calc(100% - 28px)); background: var(--panel); border: 1px solid var(--water); border-radius: 10px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.4); font-size: 13.5px; }
+.cmppop p { margin: 4px 0 10px; color: var(--muted); }
+.cmppop .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+#timeline { position: relative; }
+
+/* ---------------- 세계 비교 ---------------- */
+.abar .vs { color: var(--faint); font-size: 13px; }
+.tourbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; border: 1px solid var(--event); background: rgba(213,173,114,.07); border-radius: var(--r); padding: 12px 16px; margin-bottom: 12px; }
+.tourbar b { font-weight: 500; font-size: 14.5px; } .tourbar .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.story { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.sbox { border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 12px 14px; min-width: 0; }
+.sbox .k { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.sbox .k span { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--panel-2); border: 1px solid var(--line-2); font-family: var(--f-mono); font-size: 11.5px; color: var(--text); }
+.sbox .big { font-size: 17px; font-weight: 600; display: block; } .sbox p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.diffbtn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--event); background: rgba(213,173,114,.12); color: var(--text); border-radius: var(--r-s); padding: 7px 12px; font-size: 14px; margin: 0 6px 6px 0; }
+.diffbtn b { font-family: var(--f-mono); color: var(--event); font-size: 16px; }
+.diffbtn:hover { background: rgba(213,173,114,.22); }
+.diffbtn.wa { border-color: var(--water); background: rgba(138,182,207,.1); } .diffbtn.wa b { color: var(--water); }
+.lg-ol, .lg-ex, .lg-fl { display: inline-block; width: 12px; height: 12px; border-radius: 2px; flex: none; }
+.lg-ol { border: 2px solid #F3D7A6; background: rgba(213,173,114,.25); }
+.lg-ex { background: #D5AD72; border: 2px solid #F3D7A6; }
+.lg-fl { background: #8AB6CF; }
+.dlg { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); margin-top: 8px; } .dlg span { display: inline-flex; align-items: center; gap: 5px; }
+.how { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 20px; }
+.how .arr { color: var(--faint); } .how small { font-size: 12px; color: var(--faint); }
+.nodiff { margin: 2px 0 0 !important; font-size: 15px !important; color: var(--text) !important; }
+.anctl { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.anctl input[type=range] { flex: 1; min-width: 160px; width: auto; }
+.anday { display: inline-flex; flex-direction: column; line-height: 1.2; min-width: 120px; } .anday .eyebrow { font-size: 10.5px; } .anday b { font-family: var(--f-mono); font-weight: 500; font-size: 15px; }
+.abtabs { display: none; gap: 6px; margin-bottom: 8px; }
+.abtabs button { flex: 1; border: 1px solid var(--line-2); background: var(--panel); border-radius: var(--r-s); padding: 9px 10px; font-size: 14px; color: var(--muted); }
+.abtabs button.on { color: var(--text); border-color: var(--accent); background: rgba(143,186,158,.12); font-weight: 600; }
+.twin .sc canvas.map { background: var(--bg-2); }
+.sclg { position: absolute; right: 10px; bottom: 10px; z-index: 2; background: rgba(16,25,21,.85); border: 1px solid var(--line); border-radius: var(--r-s); padding: 5px 9px; font-size: 12px; display: flex; align-items: center; gap: 6px; color: var(--muted); }
+details.more { margin-top: 12px; }
+details.more > summary { cursor: pointer; font-size: 14px; color: var(--muted); font-weight: 500; }
+details.more > summary:hover, details.more[open] > summary { color: var(--text); }
+.empty-cmp { max-width: 560px; margin: 8vh auto; text-align: center; border: 1px dashed var(--line-2); border-radius: 14px; padding: 32px 24px; }
+.empty-cmp h2 { font-family: var(--f-display); margin: 6px 0; } .empty-cmp p { color: var(--muted); }
+.empty-cmp .acts { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+
+/* ---------------- 가이드 ---------------- */
+.guide { max-width: 760px; margin: 0 auto; padding: 24px 0 64px; }
+.g-hero { padding: 28px 0 32px; border-bottom: 1px solid var(--line); }
+.g-hero h1 { font-family: var(--f-display); font-size: clamp(30px, 4.6vw, 46px); line-height: 1.15; letter-spacing: -.01em; margin: 10px 0 12px; text-wrap: balance; }
+.g-lead { font-size: 17px; color: var(--muted); margin: 0 0 22px; max-width: 52ch; }
+.g-ctas { display: flex; gap: 10px; flex-wrap: wrap; }
+.btn.lg { min-height: 48px; padding: 0 22px; font-size: 16px; }
+.g-steps { list-style: none; padding: 0; margin: 22px 0 8px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.g-steps li { border: 1px solid var(--line); border-radius: var(--r-s); padding: 10px 12px; background: var(--panel); display: grid; gap: 2px; font-size: 13px; color: var(--muted); }
+.g-steps b { color: var(--event); font-family: var(--f-mono); font-weight: 500; font-size: 12px; }
+.g-note { font-size: 13px; margin: 10px 0; }
+.g-faq, .g-help { padding: 28px 0 8px; }
+.g-faq h2, .g-help h2 { font-family: var(--f-display); font-size: 22px; margin: 0 0 12px; }
+.guide details { border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); margin-bottom: 8px; }
+.guide details > summary { cursor: pointer; padding: 14px 16px; font-size: 15.5px; font-weight: 500; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+.guide details > summary::-webkit-details-marker { display: none; }
+.guide details > summary::after { content: "+"; font-family: var(--f-mono); color: var(--muted); }
+.guide details[open] > summary::after { content: "−"; }
+.guide .ans { padding: 0 16px 14px; } .guide .ans p { margin: 0 0 10px; color: var(--muted); }
+.g-help details > summary { font-size: 14.5px; }
+.g-foot { font-size: 13px; margin-top: 20px; }
+
 @media (max-width: 1100px) {
-  #lab { grid-template-columns: 64px minmax(0, 1fr) 300px; }
+  #lab.panel-open { grid-template-columns: 64px minmax(0, 1fr) 300px; }
+  .story { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .story .sbox:first-child { grid-column: 1 / -1; }
   .agrid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 860px) {
@@ -296,17 +410,32 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width
   .stage-q { display: none; }
   .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .eco-grid { grid-template-columns: minmax(0, 1fr); }
-  #lab { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px minmax(240px, 46vh) auto minmax(0, 1fr) auto; grid-template-areas: "top" "scene" "tl" "side" "rail"; height: 100%; }
-  .topbar { gap: 8px; } .topbar .info .chip.hide-m { display: none; }
-  .rail { flex-direction: row; border-right: 0; border-top: 1px solid var(--line); padding: 4px max(6px, env(safe-area-inset-left, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)); justify-content: space-around; }
-  .rail button { flex: 1; }
-  .side { border-left: 0; border-top: 1px solid var(--line); }
+  #lab, #lab:not(.panel-open), #lab.panel-open { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px minmax(0, 1fr) auto auto; grid-template-areas: "top" "scene" "tl" "rail"; height: 100%; }
+  .topbar { gap: 6px; } .topbar .info, .topbar .wname, .hide-m { display: none !important; }
+  .topbar .mainnav a { padding: 0 8px; font-size: 13px; }
+  .rail { flex-direction: row; border-right: 0; border-top: 1px solid var(--line); padding: 4px max(6px, env(safe-area-inset-left, 0px)) calc(4px + env(safe-area-inset-bottom, 0px)); justify-content: space-around; position: relative; z-index: 41; }
+  .rail button { flex: 1; font-size: 11.5px; }
+  /* 모바일: 도구는 하단 시트로 */
+  #lab.panel-open .side { display: block; position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom, 0px)); max-height: 62vh; z-index: 40; border: 1px solid var(--line-2); border-bottom: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0,0,0,.5); }
+  .sidehead { border-radius: 16px 16px 0 0; } .sidehead::before { content: ""; position: absolute; left: 50%; top: 5px; width: 36px; height: 4px; border-radius: 2px; background: var(--line-2); transform: translateX(-50%); }
+  .ov.tr { left: 12px; right: auto; top: 64px; } .ov.tl { top: 10px; }
+  #camSeg button { padding: 5px 7px; }
+  .coach { bottom: 8px; width: calc(100% - 16px); padding: 12px; } .coach h3 { font-size: 16px; }
+  .tl .row1 { gap: 6px; } .tl-date { min-width: 0; } .tl-date b { font-size: 16px; }
+  .story { grid-template-columns: minmax(0, 1fr); } .story .sbox:first-child { grid-column: auto; }
+  .abtabs { display: flex; }
+  .twin .sc:not(.act) { display: none; }
+  .twin .sc { height: 44vh; }
+  .g-steps { grid-template-columns: minmax(0, 1fr); }
+  .nav .mainnav a { padding: 0 9px; font-size: 13.5px; }
   .tl { padding-bottom: 10px; }
   .legend { display: none; }
   .twin { grid-template-columns: minmax(0, 1fr); }
   .twin .sc.hide-m { display: none; }
 }
 @media (max-width: 520px) {
+  .nav { flex-wrap: wrap; height: auto; min-height: 64px; padding: 10px 0; row-gap: 6px; }
+  .nav .mainnav { width: 100%; overflow-x: auto; }
   .flow { grid-template-columns: minmax(0, 1fr); }
   .daybadge .w { display: none; }
   .evlist { grid-template-columns: minmax(0, 1fr); }
@@ -321,11 +450,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="#8FBA9E"/><path d="M12 21V12M12 12C12 8 9 6 6 6M12 12c0-3 2.5-5 6-5" stroke="#8AB6CF"/><circle cx="12" cy="12" r="1.6" fill="#D5AD72" stroke="none"/></svg>
         BIOVERSE
       </a>
-      <nav>
-        <a class="btn ghost sm" href="#lab">LAB</a>
-        <a class="btn ghost sm" href="#analysis">ANALYSIS</a>
-        <a class="btn ghost sm" href="#library">LIBRARY</a>
-      </nav>
+      <nav class="mainnav" aria-label="주 메뉴"></nav>
     </header>
     <div class="hero">
       <div class="hero-stage" id="heroStage">
@@ -343,8 +468,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width
         <p class="lead">같은 생태계에서 다른 미래를 관찰하다</p>
         <p class="desc">생태계 조건을 바꾸고, 과거 시점으로 돌아가 다른 선택을 하고, 두 세계가 갈라지는 과정을 같은 카메라로 비교합니다. 온대 산림에서 30일 차부터 비가 40% 덜 내리면 계곡 웅덩이의 어느 물가부터 바닥이 드러날까요?</p>
         <div class="ctas">
-          <button class="btn primary" id="ctaExample">예시 실험 열기 · 강수 −40%</button>
-          <a class="btn" href="#lab" id="ctaLab">빈 숲에서 시작</a>
+          <button class="btn primary" id="ctaExample">1분 실험 시작</button>
+          <a class="btn" href="#guide" id="ctaLab">처음이라면 가이드</a>
         </div>
       </div>
     </div>
@@ -387,42 +512,45 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width
     <a class="wordmark" href="#home" aria-label="홈으로">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="#8FBA9E"/><path d="M12 21V12M12 12C12 8 9 6 6 6M12 12c0-3 2.5-5 6-5" stroke="#8AB6CF"/><circle cx="12" cy="12" r="1.6" fill="#D5AD72" stroke="none"/></svg>
     </a>
-    <span class="sep"></span>
+    <nav class="mainnav" aria-label="주 메뉴"></nav>
+    <span class="sep hide-m"></span>
     <span class="wname" id="tbName">세계</span>
     <div class="info" id="tbInfo"></div>
     <span class="grow"></span>
-    <span class="chip" id="tbPlay">정지</span>
+    <span class="chip hide-m" id="tbPlay">정지</span>
     <button class="btn sm" id="tbSave">저장</button>
   </header>
   <nav class="rail" id="rail" aria-label="도구">
-    <button data-tool="world" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 17l5-6 4 4 3-3 6 5"/><circle cx="17" cy="7" r="2"/></svg>World</button>
-    <button data-tool="species"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 19c8 0 14-6 14-14C11 5 5 11 5 19z"/><path d="M5 19l8-8"/></svg>Species</button>
-    <button data-tool="env"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Environ.</button>
-    <button data-tool="events"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M13 3L5 13h6l-1 8 8-10h-6z"/></svg>Events</button>
-    <button data-tool="multi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 8v8M6 12h4c3 0 4 0 6 0"/></svg>Multiverse</button>
-    <button data-tool="analysis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 19h16M6 15l4-5 3 3 5-7"/></svg>Analysis</button>
+    <button data-tool="species" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 19c8 0 14-6 14-14C11 5 5 11 5 19z"/><path d="M5 19l8-8"/></svg>생물</button>
+    <button data-tool="env" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>환경</button>
+    <button data-tool="events" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M13 3L5 13h6l-1 8 8-10h-6z"/></svg>사건</button>
+    <button data-tool="world" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 19h16M6 15l4-5 3 3 5-7"/></svg>지표</button>
+    <button data-tool="multi" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 8v8M6 12h4c3 0 4 0 6 0"/></svg>내 세계</button>
   </nav>
   <div class="scene" id="labScene">
     <canvas id="labCanvas" tabindex="0" aria-label="3D 생태계 장면. 생물이나 지형을 눌러 선택"></canvas>
     <canvas id="labMap" hidden aria-label="2D 상단 지도"></canvas>
     <div class="tags" id="labTags"></div>
     <div class="ov tl"><div class="daybadge"><div><div class="eyebrow" style="font-size:10px">DAY</div><div class="d" id="sDay">0</div></div><div><div id="sDate" style="font-size:13px">5월 1일</div><div class="w" id="sWx"></div></div></div><span id="sRO"></span></div>
-    <div class="ov tr"><div class="seg" id="camSeg" role="group" aria-label="카메라"><button data-cam="diorama" class="on">Diorama</button><button data-cam="top">Top</button><button data-cam="close">Close-up</button><button data-cam="follow">Follow</button></div><div class="seg"><button id="btn2d" aria-pressed="false">2D</button></div></div>
+    <div class="ov tr"><div class="seg strong" id="viewSeg" role="group" aria-label="보기 방식"><button data-view="3d" class="on" aria-pressed="true">입체 보기</button><button data-view="map" aria-pressed="false">지도 보기</button></div><div class="seg" id="camSeg" role="group" aria-label="카메라 각도"><button data-cam="diorama" class="on">기본 각도</button><button data-cam="top">위에서</button><button data-cam="close">가까이</button><button data-cam="follow">따라가기</button></div><span class="glnote" id="glNote" hidden>이 기기에서는 입체 보기를 쓸 수 없어 지도 보기로 보여 드려요.</span></div>
     <div class="ov bl"><div class="legend" id="legend"></div></div>
+    <div class="coach" id="coach" hidden role="region" aria-label="1분 실험 안내" aria-live="polite"></div>
   </div>
   <aside class="side" id="side"></aside>
   <div class="tl" id="timeline">
     <div class="row1">
-      <button class="btn icon" id="tStepB" aria-label="하루 뒤로">⟨</button>
-      <button class="btn primary" id="tPlay" style="min-width:76px">재생</button>
-      <button class="btn icon" id="tStepF" aria-label="하루 앞으로">⟩</button>
-      <div class="seg speed" id="speedSeg" role="group" aria-label="배속"><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="5">5×</button></div>
-      <label class="daybox">날짜 <input type="number" id="tDay" min="0" max="180" value="0"></label>
-      <span class="muted mono" style="font-size:12px" id="tRec">기록 0일</span>
-      <span style="flex:1"></span>
-      <button class="btn sm ghost" id="tTree">분기 트리</button>
-      <button class="btn sm" id="tCompare">동일 시점 비교</button>
-      <span class="muted" style="font-size:12px">타임라인 날짜를 누르면 가지 메뉴</span><button class="btn sm event" id="tFork">여기서 세계 만들기</button>
+      <div class="tl-play"><button class="btn icon" id="tStepB" aria-label="하루 뒤로">⟨</button><button class="btn primary" id="tPlay" style="min-width:76px">재생</button><button class="btn icon" id="tStepF" aria-label="하루 앞으로">⟩</button></div>
+      <div class="tl-date" aria-live="polite"><b id="tlDay">0일 차</b><span id="tlDate">5월 1일</span></div>
+      <span class="pastnote" id="tlPast" hidden>지난 날짜를 보는 중 · 기록 <span id="tlRecDay" class="mono">0</span>일 <button class="btn sm" id="tLatest">최신 상태로</button></span>
+      <span class="grow"></span>
+      <button class="btn sm event" id="tFork">이날에서 새 세계 만들기</button>
+      <button class="btn sm cmpbtn" id="tCompare">두 세계 비교</button>
+      <details class="tl-more"><summary class="btn sm ghost">재생 설정</summary><div class="tl-more-body">
+        <div class="seg speed" id="speedSeg" role="group" aria-label="배속"><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="5">5×</button></div>
+        <label class="daybox">날짜 <input type="number" id="tDay" min="0" max="180" value="0"></label>
+        <span class="muted mono" style="font-size:12px" id="tRec">기록 0일</span>
+        <button class="btn sm ghost" id="tTree">분기 트리</button>
+      </div></details>
     </div>
     <div class="track" id="track" role="slider" tabindex="0" aria-label="타임라인 스크러버" aria-valuemin="0" aria-valuemax="180" aria-valuenow="0">
       <div class="ticks" id="ticks"></div><div class="rail-bg"></div><div class="rec" id="trRec"></div><div id="trMarks"></div><div class="head" id="trHead"></div><div id="trBranches"></div>
@@ -436,20 +564,60 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width
     <a class="wordmark" href="#home" aria-label="홈으로">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="#8FBA9E"/><path d="M12 21V12M12 12C12 8 9 6 6 6M12 12c0-3 2.5-5 6-5" stroke="#8AB6CF"/><circle cx="12" cy="12" r="1.6" fill="#D5AD72" stroke="none"/></svg>
     </a>
-    <span class="sep"></span>
-    <span class="wname">ANALYSIS · 세계 비교</span>
+    <nav class="mainnav" aria-label="주 메뉴"></nav>
     <span class="grow"></span>
-    <a class="btn sm" href="#lab">LAB으로</a>
+    <a class="btn sm hide-m" href="#lab">실험실로</a>
   </header>
   <div class="abar" id="abar"></div>
   <div class="abody" id="abody"></div>
+</div>
+
+<div id="guide" class="view home-wrap">
+  <div class="inner">
+    <header class="nav">
+      <a class="wordmark" href="#home" aria-label="BIOVERSE 홈">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="#8FBA9E"/><path d="M12 21V12M12 12C12 8 9 6 6 6M12 12c0-3 2.5-5 6-5" stroke="#8AB6CF"/><circle cx="12" cy="12" r="1.6" fill="#D5AD72" stroke="none"/></svg>
+        BIOVERSE
+      </a>
+      <nav class="mainnav" aria-label="주 메뉴"></nav>
+    </header>
+    <main class="guide">
+      <section class="g-hero">
+        <div class="eyebrow">가이드 · multiverse of the life</div>
+        <h1>같은 숲에서, 다른 미래를 만들어 보세요.</h1>
+        <p class="g-lead">비가 적게 내리면 숲은 어떻게 달라질까요? 같은 날의 숲에서 출발해 두 결과를 비교해 보세요.</p>
+        <div class="g-ctas"><button class="btn primary lg" id="gStart">1분 실험 시작</button><button class="btn lg" id="gFree">자유 실험</button></div>
+        <ol class="g-steps" aria-label="1분 실험 순서">
+          <li><b>1 · 시작</b><span>30일 차 숲과 물가 보기</span></li>
+          <li><b>2 · 분기</b><span>비 40% 줄인 새 세계 만들기</span></li>
+          <li><b>3 · 비교</b><span>70일 차 두 숲의 물가 비교</span></li>
+        </ol>
+        <p class="muted g-note">예시 실험은 전용 세계에서 진행돼요. 내가 만든 세계와 저장 기록에는 영향을 주지 않아요.</p>
+        <button class="btn sm ghost" id="gResume" hidden>실험실로 돌아가기</button>
+      </section>
+      <section class="g-faq" aria-labelledby="gFaqH">
+        <h2 id="gFaqH">자주 묻는 질문</h2>
+        <details><summary>숲을 어떻게 살펴보나요?</summary><div class="ans"><p>숲의 생물을 선택하면 이름과 현재 상태를 볼 수 있어요. 환경 메뉴에서는 비나 기온을 바꿀 수 있어요.</p><button class="btn sm" data-g="look">숲 둘러보기</button></div></details>
+        <details><summary>과거로 어떻게 돌아가나요?</summary><div class="ans"><p>화면 아래 날짜 막대를 움직이면 그날의 숲을 볼 수 있어요.</p><button class="btn sm" data-g="time">날짜 이동해 보기</button></div></details>
+        <details><summary>새 세계는 어떻게 만드나요?</summary><div class="ans"><p>원하는 날짜에서 ‘이날에서 새 세계 만들기’를 누르세요. 그날의 숲에서 다른 조건으로 실험할 수 있어요.</p><button class="btn sm" data-g="fork">새 세계 만들어 보기</button></div></details>
+        <details><summary>두 세계는 어떻게 비교하나요?</summary><div class="ans"><p>‘두 세계 비교’를 누르면 같은 날의 숲을 나란히 볼 수 있어요.</p><button class="btn sm" data-g="compare">비교 예시 보기</button></div></details>
+      </section>
+      <section class="g-help" aria-labelledby="gHelpH">
+        <h2 id="gHelpH">짧은 도움말</h2>
+        <details><summary>왜 지금은 조건을 바꿀 수 없나요?</summary><div class="ans"><p>지난 날짜를 보고 있으면 그 뒤의 기록이 이미 정해져 있어서 바로 바꿀 수 없어요. ‘이날에서 새 세계 만들기’로 갈라지면 그날부터 다른 조건을 줄 수 있어요.</p></div></details>
+        <details><summary>원래 세계는 어디에 있나요?</summary><div class="ans"><p>새 세계를 만들어도 원래 세계는 그대로 남아 있어요. 실험실의 ‘내 세계’ 도구나 날짜 막대 아래 가지를 눌러 오갈 수 있어요.</p><button class="btn sm" data-g="mine">내 세계 열기</button></div></details>
+        <details><summary>입체 보기와 지도 보기는 어떻게 전환하나요?</summary><div class="ans"><p>실험실 장면 오른쪽 위의 ‘입체 보기 / 지도 보기’를 누르세요. 지도 보기는 물, 식생, 드러난 바닥을 위에서 본 평면으로 보여 줘요.</p><button class="btn sm" data-g="map">지도 보기로 열기</button></div></details>
+      </section>
+      <p class="muted g-foot">더 많은 생태계·생물·사건 목록은 <a href="#library">콘텐츠 라이브러리</a>에서 볼 수 있어요.</p>
+    </main>
+  </div>
 </div>
 
 <div id="library" class="view home-wrap">
   <div class="inner">
     <header class="nav">
       <a class="wordmark" href="#home">BIOVERSE</a>
-      <nav><a class="btn ghost sm" href="#home">HOME</a><a class="btn ghost sm" href="#lab">LAB</a><a class="btn ghost sm" href="#analysis">ANALYSIS</a></nav>
+      <nav class="mainnav" aria-label="주 메뉴"></nav>
     </header>
     <section class="block" style="border-top:0">
       <div class="eyebrow">콘텐츠 라이브러리</div>

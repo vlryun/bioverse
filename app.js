@@ -1,7 +1,8 @@
 // BIOVERSE app — HOME / LAB / ANALYSIS / LIBRARY
 import { PRESETS, SPECIES, VARS, EVENTS, METRICS, N, MAX_DAY, CATALOG_ECO, CATALOG_VARS, CATALOG_EVENTS, LIVE_VAR_NOS, LIVE_EVENT_NOS } from './data.js';
-import { createState, tick, metricsOf, cloneState, hashState, dateLabel, MODEL_VERSION, getTerrain, canopyFrac, thetaOf, cellDO, wetCell } from './sim.js';
+import { createState, tick, metricsOf, cloneState, hashState, dateLabel, MODEL_VERSION, getTerrain, canopyFrac, thetaOf, cellDO, wetCell, keyCell, keyText, ECO2 } from './sim.js';
 
+let mkShared = null, thumbR = null;
 let Diorama = null, drawMap = null, mapPick = null, focusView = null;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -13,7 +14,10 @@ const STORE = 'bioverse.v1';
 
 // =================== World model ===================
 const App = { worlds: [], cur: null, viewDay: 0, playing: false, speed: 1, tool: 'species', panelOpen: false, sel: null, acc: 0, mode2d: false, noGL: false, picking: null, labCam: null, tour: null, labDiff: null, an: { a: null, b: null, day: 0, metrics: null, focus: null, align: 'abs', seedRuns: null, tab: 'B', map: null }, openSp: null, evType: null };
-const DEMO_FORK = 30, DEMO_OBS = 70;
+// 1분 실험 = 프리셋별 대표 실험(분기일·관찰일·바꿀 조건은 data의 rep)
+let TOUR_PID = 'forest';
+const REP = pid => PRESETS[pid].rep;
+const DF = () => REP(TOUR_PID).fork, DO = () => REP(TOUR_PID).obs;
 let uid = Date.now() % 100000;
 const nid = p => p + (uid++).toString(36);
 
@@ -80,7 +84,7 @@ function inputLabel(inp) {
   return s + (inp.dur > 1 ? ` · ${inp.start}–${inp.start + inp.dur - 1}일` : ` · ${inp.start}일`);
 }
 // ---------- 이름·날짜·조건 표기 (모든 화면이 같은 함수를 쓴다) ----------
-const NOUN = { forest: '숲', wetland: '습지', lake: '호수' };
+const NOUN = Object.fromEntries(Object.keys(PRESETS).map(k => [k, PRESETS[k].noun || '세계']));
 // 같은 가족(뿌리가 같은 세계들) 안에서 다음 글자: 기준 A → B → C …
 function nextLetter(parent) { const root = rootOf(parent); const n = App.worlds.filter(x => rootOf(x) === root && !!x.demo === !!parent.demo).length; return 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.min(n, 25)]; }
 const fmtVal = (k, v) => { const V = VARS[k]; if (v == null) return '자동'; const u = unitOf(V); return fmt(v, V.step < 1 ? 2 : 0) + (u === '%' ? '%' : ' ' + u); };
@@ -151,22 +155,23 @@ function load() {
 // 처음 온 사용자: 기준 세계 A 하나를 30일 차까지 진행해 둔다 (바로 재생·분기 가능)
 function seedStarter() {
   const A = makeWorld({ pid: 'forest', name: '기준 숲 A', seed: 'bioverse-01' });
-  App.worlds.push(A); simulateTo(A, DEMO_FORK);
+  App.worlds.push(A); simulateTo(A, DF());
   App.cur = A.id; App.viewDay = A.state.day;
   return A;
 }
 // ---------- 1분 실험 전용 예시 세계 (저장하지 않음 · 사용자 세계와 분리) ----------
-const DEMO_CHANGE = { label: '강수량 100% → 60%', input: { kind: 'env', key: 'precip', value: 60 } };
-function ensureDemoA(day = DEMO_OBS, fresh = false) {
+const demoChange = () => { const r = REP(TOUR_PID); return { label: r.label, input: r.input }; };
+function ensureDemoA(day = DO(), fresh = false) {
   if (fresh) App.worlds = App.worlds.filter(w => !w.demo);
   let A = App.worlds.find(w => w.demo === 'A');
-  if (!A) { A = makeWorld({ pid: 'forest', name: '기준 숲 A', seed: 'bioverse-01', demo: 'A' }); App.worlds.push(A); }
+  if (A && A.pid !== TOUR_PID) { App.worlds = App.worlds.filter(w => !w.demo); A = null; }
+  if (!A) { A = makeWorld({ pid: TOUR_PID, name: `기준 ${NOUN[TOUR_PID]} A`, seed: 'bioverse-01', demo: 'A' }); App.worlds.push(A); }
   simulateTo(A, day); return A;
 }
 function makeDemoB(A) {
   App.worlds = App.worlds.filter(w => w.demo !== 'B');
-  const B = forkWorld(A, DEMO_FORK, { name: '비를 줄인 숲 B', change: DEMO_CHANGE, demo: 'B' });
-  simulateTo(B, DEMO_OBS); return B;
+  const B = forkWorld(A, DF(), { name: `${REP(TOUR_PID).name} B`, change: demoChange(), demo: 'B' });
+  simulateTo(B, DO()); return B;
 }
 const demoPair = () => { const A = App.worlds.find(w => w.demo === 'A'), B = App.worlds.find(w => w.demo === 'B'); return A && B ? [A, B] : null; };
 
@@ -179,6 +184,7 @@ function go() {
   const { r, q } = parseHash();
   const prev = route;
   route = VIEWS.includes(r) ? r : 'home';
+  if (route !== 'home') thumbQ.length = 0; // 홈을 떠나면 남은 입체 썸네일 작업을 멈춘다(마지막 작업 뒤 공유 렌더러 해제)
   // 공유 링크에 적힌 세계·화면을 우선 적용
   if (route === 'lab' && q.get('w') && byId(q.get('w'))) {
     if (App.tour) endTour();
@@ -224,6 +230,7 @@ function syncUrl() {
 
 // =================== Scenes ===================
 const scenes = {}; // key → Diorama
+window.__bv = { scenes }; // 개발·검증용 참조(전역 상태 변경 없음)
 function saveLabCam() {
   const s = scenes.lab; if (!s) return;
   App.labCam = { p: s.camera.position.toArray(), q: s.camera.quaternion.toArray(), z: s.camera.zoom, t: s.controls ? s.controls.target.toArray() : null, mode: s.camMode };
@@ -237,7 +244,7 @@ function restoreLabCam(s, c) {
 function teardownScenes() { saveLabCam(); for (const k in scenes) { try { scenes[k].dispose(); } catch (e) { } delete scenes[k]; } }
 function mkScene(key, canvas, pid, opts) {
   if (!Diorama || App.noGL) return null;
-  try { const s = new Diorama(canvas, pid, opts); scenes[key] = s; return s; } catch (e) { console.warn('WebGL unavailable', e); App.noGL = true; return null; }
+  try { const s = new Diorama(canvas, pid, opts); scenes[key] = s; return s; } catch (e) { console.warn('WebGL unavailable', e); if (thumbR) { thumbR.release(); thumbR = null; } App.glFail = (App.glFail || 0) + 1; if (App.glFail >= 2) App.noGL = true; return null; }
 }
 let last = performance.now(), T0 = performance.now(), frameN = 0;
 function loop(now) {
@@ -246,8 +253,8 @@ function loop(now) {
   if (route === 'home') homeLoop(dt, t);
   if (route === 'analysis') for (const k of ['A', 'B']) if (scenes[k]) scenes[k].frame(1, t);
   if ((++frameN) % 3 === 0) for (const [k, sel] of [['hero', '#heroTags'], ['lab', '#labTags'], ['A', '#tagsA'], ['B', '#tagsB']]) {
-    const s = scenes[k], box = $(sel); if (!s || !box || !s.st) continue;
-    if ((k === 'lab' && App.mode2d) || ((k === 'A' || k === 'B') && App.an.map)) { box.innerHTML = ''; continue; }
+    const s = scenes[k], box = $(sel); if (!box) continue;
+    if (!s || !s.st || (k === 'lab' && App.mode2d) || ((k === 'A' || k === 'B') && App.an.map)) { if (box.innerHTML) box.innerHTML = ''; continue; } // 장면이 없으면 이전 세계의 표지도 지운다
     box.innerHTML = s.anchors().map(a => `<span class="ptag${a.sel ? ' sel' : ''}" style="left:${a.x.toFixed(0)}px;top:${a.y.toFixed(0)}px">${esc(a.txt)}</span>`).join('');
   }
   requestAnimationFrame(loop);
@@ -265,15 +272,18 @@ function renderHome() {
   heroInfo(); heroCtas();
   // ecosystems
   const g = $('#ecoGrid'); g.innerHTML = '';
-  for (const pid of ['forest', 'wetland', 'lake']) {
+  for (const pid of Object.keys(PRESETS)) {
     const P = PRESETS[pid];
     const sps = P.species.map(k => `<span class="chip"><i style="background:${SPECIES[k].color}"></i>${SPECIES[k].name}</span>`).join('');
     const el = document.createElement('article'); el.className = 'eco';
-    el.innerHTML = `<div class="thumb"><canvas width="480" height="300"></canvas></div><div class="body"><h3>${P.name}<small>${P.en.toUpperCase()}</small></h3><div class="reg">${P.region} · ${P.terrain}</div><div class="q">${P.question}</div><div class="muted" style="font-size:13.5px">${P.blurb}</div><div class="sps">${sps}</div><div class="row"><button class="btn primary sm" data-new="${pid}">이 생태계로 실험 시작</button><span class="chip">${P.theme}</span></div></div>`;
+    el.innerHTML = `<div class="thumb"><canvas width="480" height="300"></canvas></div><div class="body"><h3>${P.name}<small>${P.en.toUpperCase()}</small></h3><div class="reg">${P.region} · ${P.terrain}</div><div class="q">${P.question}</div><div class="muted" style="font-size:13.5px">${P.blurb}</div><div class="sps">${sps}</div><div class="row"><button class="btn primary sm" data-rep="${pid}">대표 실험 · ${P.rep.label}</button><button class="btn sm" data-new="${pid}">자유 실험</button></div><div class="muted" style="font-size:12.5px">${P.theme} · ${P.rep.fork}일 차 분기 → ${P.rep.obs}일 차 비교</div></div>`;
     g.appendChild(el);
-    const cv = $('canvas', el); try { drawThumb3D(cv, pid); } catch (e) { drawFallback(cv, createState(pid, 'thumb')); }
+    const cv = $('canvas', el); const thumbSt = () => { const st = createState(pid, 'thumb'); for (let k = 0; k < (P.rep.obs || 40); k++) tick(st, [], 'thumb'); return st; }; drawThumbMap(cv, pid, thumbSt); if (!App.noGL && Diorama) thumbQ.push([cv, pid]);
   }
+  runThumbQ();
+  $$('[data-rep]', g).forEach(b => b.onclick = () => startTour('home', b.dataset.rep));
   $$('[data-new]', g).forEach(b => b.onclick = () => { const pid = b.dataset.new; const w = makeWorld({ pid, name: `${PRESETS[pid].name} · 세계 ${userWorlds().filter(x => x.pid === pid).length + 1}` }); App.worlds.push(w); App.cur = w.id; App.viewDay = 0; App.labCam = null; autosave(); location.hash = '#lab'; });
+  $('#ecoMini').hidden = !CATALOG_ECO.some(e => !e.live);
   $('#ecoMini').innerHTML = CATALOG_ECO.filter(e => !e.live).map(e => `<div class="m"><div class="bar" style="background:linear-gradient(90deg,${e.c[0]},${e.c[1]})"></div><b>${e.name}<span>${e.n}종 · 2차</span></b><span class="muted">${e.region} · ${e.topic}</span></div>`).join('');
   renderSaved();
 }
@@ -283,23 +293,26 @@ function heroCtas() {
   $('#heroCtas').innerHTML = back
     ? `<button class="btn primary" id="ctaResume">이어서 실험하기 · ${esc(w.name)} ${clamp(u.viewDay, 0, w.state.day)}일 차</button><button class="btn" id="ctaTour">1분 실험 시작</button><a class="btn ghost" href="#guide">가이드</a>`
     : `<button class="btn primary" id="ctaTour">1분 실험 시작</button><button class="btn" id="ctaFree">자유 실험</button><a class="btn ghost" href="#guide">가이드</a>`;
-  $('#ctaTour').onclick = () => startTour('home');
+  $('#ctaTour').onclick = () => startTour('home', 'forest');
   if ($('#ctaFree')) $('#ctaFree').onclick = () => { location.hash = '#lab'; };
   if ($('#ctaResume')) $('#ctaResume').onclick = () => { location.hash = '#lab'; };
 }
-const thumbCache = {};
+const thumbCache = {}, thumbQ = [];
+// 입체 썸네일은 한 번에 하나씩(첫 화면을 막지 않게). 만들 수 없으면 지도 썸네일이 그대로 남는다.
+function runThumbQ() { if (runThumbQ.busy) return; const next = () => { const j = thumbQ.shift(); if (!j) { runThumbQ.busy = false; if (thumbR) { thumbR.release(); thumbR = null; } return; } runThumbQ.busy = true; try { drawThumb3D(j[0], j[1]); } catch (e) { console.warn('thumb', j[1], e); } setTimeout(next, thumbCache[j[1]] ? 0 : 60); }; runThumbQ.busy = true; setTimeout(next, 400); }
 function drawThumb3D(cv, pid) {
   if (!thumbCache[pid]) {
-    const off = document.createElement('canvas'); off.width = 480; off.height = 300; off.style.width = '480px'; off.style.height = '300px';
-    document.body.appendChild(off); off.style.position = 'fixed'; off.style.left = '-9999px';
-    const s = new Diorama(off, pid, { noControls: true, preserve: true, lite: false, zoom: 1.12 });
-    const st = createState(pid, 'thumb'); for (let k = 0; k < 40; k++) tick(st, [], 'thumb');
-    s.setState(st); s.frame(1, 0);
-    thumbCache[pid] = off.toDataURL('image/png'); s.dispose(); off.remove();
+    if (!thumbR) thumbR = mkShared(480, 300);
+    const s = new Diorama(thumbR.domElement, pid, { noControls: true, preserve: true, lite: false, zoom: 1.12, renderer: thumbR });
+    const st = createState(pid, 'thumb'); const P = PRESETS[pid]; for (let k = 0; k < ((P.rep && P.rep.obs) || 40); k++) tick(st, [], 'thumb');
+    s.setState(st); s.frame(1, 0.5);
+    thumbCache[pid] = thumbR.domElement.toDataURL('image/png'); s.dispose();
   }
   const img = new Image(); img.onload = () => { const x = cv.getContext('2d'); x.drawImage(img, 0, 0, cv.width, cv.height); }; img.src = thumbCache[pid];
 }
-function drawFallback(cv, st) { if (drawMap) { cv.width = cv.clientWidth * 1.5 || 300; cv.height = cv.clientHeight * 1.5 || 200; drawMap(cv, st); } }
+const thumbMapCache = {};
+function drawThumbMap(cv, pid, mk) { if (!drawMap) return; if (!thumbMapCache[pid]) thumbMapCache[pid] = mk(); const x = cv.getContext('2d'); x.fillStyle = '#151a16'; x.fillRect(0, 0, cv.width, cv.height); const off = document.createElement('canvas'); off.width = cv.width; off.height = cv.width; drawMap(off, thumbMapCache[pid], { labels: false }); x.drawImage(off, 0, (cv.height - cv.width) / 2); }
+function drawFallback(cv, st) { if (cv && !cv.getContext('2d')) { const c2 = cv.cloneNode(false); cv.replaceWith(c2); cv = c2; } if (drawMap) { cv.width = cv.clientWidth * 1.5 || 300; cv.height = cv.clientHeight * 1.5 || 200; drawMap(cv, st); } }
 function heroInfo() {
   const st = heroW.st, m = metricsOf(st);
   $('#heroInfo').textContent = `온대 산림 · ${dateLabel(st.day)} (${st.day}일 차) · 토양 수분 ${fmt(m.soil)} vol% · 기온 ${fmt(st.w.T)} °C`;
@@ -342,7 +355,7 @@ function enterLab() {
   setPanel(App.panelOpen, true);
   const s = mkScene('lab', $('#labCanvas'), w.pid, {});
   if (s) {
-    s.setState(stateAt(w, App.viewDay));
+    s.setState(stateAt(w, App.viewDay), w.inputs);
     restoreLabCam(s, App.labCam);
     if (App.sel) s.select(App.sel);
     s.onSelLost = () => { $$('#camSeg button').forEach(x => x.classList.toggle('on', x.dataset.cam === 'diorama')); };
@@ -405,7 +418,7 @@ function bindLabOnce() {
 }
 function set2D(on) {
   App.mode2d = !!on || !scenes.lab;
-  $$('#viewSeg button').forEach(b => { const v = b.dataset.view === 'map' ? App.mode2d : !App.mode2d; b.classList.toggle('on', v); b.setAttribute('aria-pressed', v); if (b.dataset.view === '3d') { b.disabled = !scenes.lab; b.title = scenes.lab ? '' : '이 기기에서는 입체 보기를 쓸 수 없어요'; } });
+  $$('#viewSeg button').forEach(b => { const v = b.dataset.view === 'map' ? App.mode2d : !App.mode2d; b.classList.toggle('on', v); b.setAttribute('aria-pressed', v); if (b.dataset.view === '3d') { b.disabled = !scenes.lab; b.title = scenes.lab ? '' : PRESETS[curW().pid].no3d ? '이 생태계는 지도 보기만 지원해요' : '이 기기에서는 입체 보기를 쓸 수 없어요'; } });
   $('#camSeg').hidden = App.mode2d;
   $('#glNote').hidden = !!scenes.lab;
   $('#labCanvas').hidden = App.mode2d; $('#labMap').hidden = !App.mode2d; $('#mapZoom').hidden = !App.mode2d; if (App.mode2d) drawLabMap();
@@ -420,15 +433,15 @@ function zoomMap(f, px, py) {
 function drawLabMap() {
   const c = $('#labMap'); if (!c.clientWidth) return; c.width = c.clientWidth * (devicePixelRatio || 1); c.height = c.clientHeight * (devicePixelRatio || 1);
   if (!drawMap) return; const st = stateAt(curW(), App.viewDay);
-  const tf = App.mapTf = drawMap(c, st, { ...(App.labDiff ? { diff: App.labDiff, side: 'A', emph: true } : {}), view: App.mapView, sel: App.sel });
+  const tf = App.mapTf = drawMap(c, st, { ...(App.labDiff ? { diff: App.labDiff, side: 'A', emph: true } : {}), view: App.mapView, sel: App.sel, events: curW().inputs });
   if (App.sel && App.sel.type === 'cell') { const x = c.getContext('2d'); x.strokeStyle = '#fff'; x.lineWidth = 2; x.strokeRect(tf.ox + App.sel.x * tf.s, tf.oy + App.sel.y * tf.s, tf.s, tf.s); }
 }
 // 물가 강조: 지금 물이 있는 격자를 잠깐 윤곽선으로
 function flashWater() {
   const w = curW(), st = stateAt(w, App.viewDay); const k = new Uint8Array(N * N);
-  for (let i = 0; i < N * N; i++) if (w.pid === 'forest' ? wetCell(st, i) : st.L - getTerrain(w.pid).elev[i] > 0.03) k[i] = 1;
+  for (let i = 0; i < N * N; i++) if (keyCell(st, i)) k[i] = 1;
   App.labDiff = k; const s = scenes.lab;
-  if (s) { s.setDiff(k, { side: 'A', label: '물가' }); s.emphasizeDiff(3000); }
+  if (s) { s.setDiff(k, { side: 'A', label: keyText(w.pid).has }); s.emphasizeDiff(3000); }
   if (App.mode2d) drawLabMap();
   clearTimeout(flashWater.t); flashWater.t = setTimeout(() => { App.labDiff = null; if (scenes.lab) scenes.lab.setDiff(null); if (route === 'lab' && App.mode2d) drawLabMap(); }, 3600);
 }
@@ -449,7 +462,7 @@ function updPlay() {
 function step(d) { const w = curW(); if (d > 0 && App.viewDay >= w.state.day) { if (!advance(w)) return; w.edited = Date.now(); autosave(); } setDay(clamp(App.viewDay + d, 0, w.state.day)); }
 function setDay(d) {
   const w = curW(); d = clamp(Math.round(d), 0, w.state.day); App.viewDay = d; App.acc = 1;
-  const st = stateAt(w, d); checkSel(st); scenes.lab && scenes.lab.setState(st); updView(); renderSideLight();
+  const st = stateAt(w, d); checkSel(st); scenes.lab && scenes.lab.setState(st, w.inputs); updView(); renderSideLight();
 }
 // 날짜가 바뀌어도 같은 개체가 있으면 계속 따라가고, 없으면 선택을 풀고 알린다
 function checkSel(st) {
@@ -464,28 +477,43 @@ function labLoop(dt, t) {
     App.acc += dt * App.speed * 1.6;
     if (App.acc >= 1) {
       App.acc = 0;
-      const tourEnd = App.tour && App.tour.step === 2 && App.viewDay >= DEMO_OBS;
+      const tourEnd = App.tour && App.tour.step === 2 && App.viewDay >= DO();
       if (tourEnd) { App.playing = false; updPlay(); tourStep(3); }
       else if (App.viewDay < w.state.day) App.viewDay++;
       else if (App.viewDay >= MAX_DAY || !advance(w)) { App.playing = false; updPlay(); toast(`기록 한도 ${MAX_DAY}일에 도달했습니다.`); }
       else { App.viewDay = w.state.day; w.edited = Date.now(); autosave(); }
-      const st = stateAt(w, App.viewDay); checkSel(st); s && s.setState(st); updView(); renderSideLight();
+      const st = stateAt(w, App.viewDay); checkSel(st); s && s.setState(st, w.inputs); updView(); renderSideLight();
       if (App.tour && App.tour.step === 2) coachProgress();
     }
   }
   if (s && !App.mode2d) s.frame(App.playing && !RM ? Math.min(1, App.acc) : 1, t);
 }
+// 이 날짜의 실제 입력·사건 상태(예약 / 오늘 적용 중 / 실제로 일어난 변화 / 남은 영향)를 짧은 줄로
+function eventLines(w, st) {
+  const d = st.day, out = [], n1 = st.fire ? st.fire.reduce((a, v) => a + (v === 1), 0) : 0, n2 = st.fire ? st.fire.reduce((a, v) => a + (v === 2), 0) : 0;
+  for (const e of w.inputs) {
+    if (e.kind === 'env' && e.day < d && e.day >= d - 20) { const V = VARS[e.key]; if (V) out.push(['#8AB6CF', `${V.name} ${e.value}${V.unit ? ' ' + V.unit : ''} · ${e.day + 1}일 차부터 적용`]); continue; }
+    if (e.kind !== 'event') continue;
+    const E = EVENTS[e.type], end = e.start + Math.max(1, e.dur || 1);
+    if (d < e.start) { if (e.start - d <= 30) out.push(['#9a948c', `예약 · ${E.name} ${e.start}일 차`]); continue; }
+    if (e.type === 'fire') { if (n1) out.push(['#ff8a2a', `산불 연소 중 · 오늘 ${n1}칸 · 탄 자리 ${n2}칸`]); else if (d === e.start) out.push(['#c9b8a8', `발화 · ${n2}칸만 타고 번지지 않음`]); else if (d < end) out.push(['#c9b8a8', `산불 꺼짐${st.w.P > 10 ? ` · 오늘 비 ${fmt(st.w.P)} mm` : ''} · 탄 자리 ${n2}칸`]); else if (n2 && d < end + 60) out.push(['#5a524a', `산불 뒤 · 탄 자리 ${n2}칸`]); continue; }
+    if (d >= end) continue;
+    const txt = e.type === 'drought' ? `가뭄 진행 · 강수 −${e.rate}% (${e.start}–${end - 1}일 차)` : e.type === 'heat' ? `폭염 +${e.delta} °C 적용 · 오늘 ${fmt(st.w.T)} °C` : e.type === 'monsoon' ? `장마 지연 ${e.shift}일 적용 · 오늘 비 ${fmt(st.w.P)} mm` : e.type === 'flood' ? `범람 · 상류 유입 증가 (${e.start}–${end - 1}일 차)` : e.type === 'nutrient' ? `영양염 유입 (${e.start}–${end - 1}일 차)` : d === e.start ? `${E.name} · 오늘 적용` : '';
+    if (txt) out.push([e.type === 'heat' ? '#e0905a' : e.type === 'drought' ? '#c8a070' : '#8AB6CF', txt]);
+  }
+  return out.slice(0, 3);
+}
 function updView() {
   const w = curW(), st = stateAt(w, App.viewDay);
   $('#sDay').textContent = App.viewDay; $('#sDate').textContent = dateLabel(App.viewDay);
-  const wx = st.w; $('#sWx').innerHTML = `<span>${fmt(wx.T)} °C</span><span style="color:var(--water)">${fmt(wx.P)} mm</span><span>☼ ${fmt(wx.sun)} h</span>`;
+  const wx = st.w, evl = eventLines(w, st); $('#sWx').innerHTML = `<span>${fmt(wx.T)} °C</span><span style="color:var(--water)">${fmt(wx.P)} mm</span><span>☼ ${fmt(wx.sun)} h</span>` + (evl.length ? `<div class="evl">${evl.map(([c, t]) => `<div><i style="background:${c}"></i>${t}</div>`).join('')}</div>` : '');
   const past = App.viewDay < w.state.day;
   $('#sRO').innerHTML = App.picking ? `<span class="pickhint">지도에서 위치를 누르세요 · Esc 취소</span>` : '';
   const touring = App.tour && App.tour.step <= 3; // 1분 실험 중에는 '지난 날짜' 안내를 숨기고 코치 카드의 버튼이 주 행동
   $('#tlDay').textContent = past && !touring ? `${App.viewDay}일 차 보는 중` : `${App.viewDay}일 차`; $('#tlDate').textContent = dateLabel(App.viewDay) + (past || touring ? '' : ' · 최신');
   $('#tlPast').hidden = !past || touring; $('#tlRecDay').textContent = w.state.day;
   const pb = $('#pastBanner'); pb.hidden = !past || touring || App.playing;
-  if (!pb.hidden) pb.textContent = `${App.viewDay}일 차의 ${NOUN[w.pid]}을 보고 있어요. 이날부터 조건을 바꾸려면 새 세계를 만들어 주세요.`.replace('숲을', '숲을').replace('습지을', '습지를').replace('호수을', '호수를');
+  if (!pb.hidden) pb.textContent = `${App.viewDay}일 차의 ${NOUN[w.pid]}${josa(NOUN[w.pid], '을', '를')} 보고 있어요. 이날부터 조건을 바꾸려면 새 세계를 만들어 주세요.`;
   // 상태별 주 행동 하나: 지난 날짜 → 새 세계 · 비교 상대 있음 → 두 세계 비교 · 그 외 → 재생
   const tgt = compareTarget(w), ready = !!tgt && w.state.day > tgt[1].forkDay;
   const main = touring ? null : past ? 'fork' : ready ? 'compare' : 'play';
@@ -543,24 +571,36 @@ function renderTimeline() {
 function renderLegend() {
   const w = curW(); if (!w) return; const P = PRESETS[w.pid];
   if (App.mode2d) {
-    $('#legend').innerHTML = `<span><i style="background:#5a97a0"></i>물</span><span><i style="background:#5b7a3a;border-radius:50%"></i>나무 수관</span><span><i style="background:transparent;border:1.5px dashed #9fb89a"></i>숲 가장자리</span><span><i style="background:#a39a6e"></i>열린 땅</span><span><i style="background:#c2a77a"></i>드러난 바닥</span>`;
+    const E = ECO2[w.pid];
+    const L = E ? E.legend : w.pid === 'wetland' ? [['#5a97a0', '물'], ['#6f8a4c', '갈대·부들·줄'], ['#c2a77a', '드러난 바닥']] : w.pid === 'lake' ? [['#5a97a0', '물'], ['#4fae6e', '남조류가 많은 물'], ['#7f9a5a', '연안 땅'], ['#c2a77a', '드러난 바닥']] : null;
+    $('#legend').innerHTML = L ? L.map(([c, t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('') : `<span><i style="background:#5a97a0"></i>물</span><span><i style="background:#5b7a3a;border-radius:50%"></i>나무 수관</span><span><i style="background:transparent;border:1.5px dashed #9fb89a"></i>숲 가장자리</span><span><i style="background:#a39a6e"></i>열린 땅</span><span><i style="background:#c2a77a"></i>드러난 바닥</span>`;
+    $('#legend').innerHTML += evLegend(w);
     return;
   }
   const items = P.species.filter(k => SPECIES[k].unit === 'agent').map(k => `<span><i style="background:${SPECIES[k].color}"></i>${SPECIES[k].name}</span>`);
-  if (w.pid === 'forest') items.push('<span><i style="background:#b59c72"></i>드러난 바닥</span>', '<span><i style="background:#e0632e"></i>산불</span>');
+  if (w.pid === 'forest') items.push('<span><i style="background:#b59c72"></i>드러난 바닥</span>');
   if (w.pid === 'lake') items.push('<span><i style="background:#3cbf8a"></i>남조류 스컴</span>', '<span><i style="background:#8fd05a"></i>개구리밥</span>');
   if (w.pid === 'wetland') items.push('<span><i style="background:#b9ad6f"></i>갈대</span>', '<span><i style="background:#5f7d3a"></i>부들</span>');
-  $('#legend').innerHTML = items.join('');
+  $('#legend').innerHTML = items.join('') + evLegend(w);
+}
+// 실제로 일어난 사건만 범례에 추가: 색 외에 테두리·무늬로도 구분된다
+function evLegend(w) {
+  const ev = (w.inputs || []).filter(e => e.kind === 'event'); if (!ev.length) return '';
+  const st = stateAt(w, App.viewDay); const out = [];
+  if (ev.some(e => e.type === 'fire')) out.push('<span><i style="background:transparent;border:1.5px dashed #ffb070;transform:rotate(45deg);border-radius:0"></i>발화 지점</span>', '<span><i style="background:#ff7a2a;outline:1.5px solid #3a1505"></i>불타는 칸</span>', '<span><i style="background:repeating-linear-gradient(45deg,#2a2420 0 2px,#6b6058 2px 4px)"></i>불탄 자리</span>');
+  if (ev.some(e => e.cx != null && e.type !== 'fire')) out.push('<span><i style="background:transparent;border:1.5px dashed #e8e2d2;border-radius:50%"></i>예정 범위</span>');
+  return out.join('');
 }
 
 // ---------- 1분 실험 (코치 카드) ----------
-function startTour(from) {
+function startTour(from, pid) {
+  if (pid && PRESETS[pid]) TOUR_PID = pid;
   if (App.tourBusy) return; App.tourBusy = true; setTimeout(() => App.tourBusy = false, 900);
   if (route === 'lab') saveLabCam();
   const prev = App.tour ? App.tour.prev : { cur: App.cur, viewDay: App.viewDay, tool: App.tool, panelOpen: App.panelOpen, sel: App.sel, cam: App.labCam };
-  const A = ensureDemoA(DEMO_FORK, true);
+  const A = ensureDemoA(DF(), true);
   App.tour = { step: 1, prev, from: from || route };
-  App.cur = A.id; App.viewDay = DEMO_FORK; App.panelOpen = false; App.sel = null; App.labCam = null; App.playing = false; App.mode2d = App.mode2d && true;
+  App.cur = A.id; App.viewDay = DF(); App.panelOpen = false; App.sel = null; App.labCam = null; App.playing = false; App.mode2d = App.mode2d && true;
   if (route === 'lab') { teardownScenes(); App.labCam = null; enterLab(); } else location.hash = '#lab';
 }
 function endTour() {
@@ -577,13 +617,13 @@ function tourStep(n) {
     const A = ensureDemoA(); const B = makeDemoB(A); t.b = B.id;
     App.freshFork = B.id; renderTimeline(); renderCoach();
     // 가지가 자라는 걸 보여 준 뒤, 새 세계로 넘어가 70일 차까지 재생
-    setTimeout(() => { if (!App.tour || App.tour.step !== 2 || route !== 'lab') return; App.cur = B.id; App.viewDay = DEMO_FORK; App.speed = 5; $$('#speedSeg button').forEach(x => x.classList.toggle('on', x.dataset.s === '5')); renderTop(); renderTimeline(); setDay(DEMO_FORK); App.playing = !RM; if (RM) { setDay(DEMO_OBS); tourStep(3); return; } updPlay(); renderCoach(); }, RM ? 200 : 1500);
+    setTimeout(() => { if (!App.tour || App.tour.step !== 2 || route !== 'lab') return; App.cur = B.id; App.viewDay = DF(); App.speed = 5; $$('#speedSeg button').forEach(x => x.classList.toggle('on', x.dataset.s === '5')); renderTop(); renderTimeline(); setDay(DF()); App.playing = !RM; if (RM) { setDay(DO()); tourStep(3); return; } updPlay(); renderCoach(); }, RM ? 200 : 1500);
   }
   if (n === 3) { App.speed = 1; $$('#speedSeg button').forEach(x => x.classList.toggle('on', x.dataset.s === '1')); renderCoach(); }
 }
 function tourCompare() {
   const pr = demoPair(); if (!pr) { startTour(); return; }
-  App.an.a = pr[0].id; App.an.b = pr[1].id; App.an.day = DEMO_OBS; App.an.focus = 'water'; App.an.metrics = null; App.an.seedRuns = null;
+  App.an.a = pr[0].id; App.an.b = pr[1].id; App.an.day = DO(); App.an.focus = REP(TOUR_PID).metric; App.an.metrics = null; App.an.seedRuns = null;
   if (App.tour) App.tour.step = 4;
   location.hash = '#analysis';
 }
@@ -592,15 +632,17 @@ function renderCoach() {
   if (!t || route !== 'lab') { el.hidden = true; el.innerHTML = ''; return; }
   el.hidden = false; const w = curW();
   let h = '';
-  if (t.step === 1) h = `<div class="ck">1분 실험 · 1/3 · 시작</div><h3>${DEMO_FORK}일 차 숲 · ${dateLabel(DEMO_FORK)}</h3><p>‘기준 숲 A’의 ${DEMO_FORK}일 차예요. 윤곽선이 깜빡인 곳이 계곡 웅덩이와 계류의 <b>물가</b>예요.<br><b>이날부터 비를 줄이면 물가는 어떻게 달라질까요?</b></p><div class="acts"><button class="btn primary" data-tour="fork">비 40% 줄이기</button><button class="btn ghost sm" data-tour="flash">물가 다시 보기</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`;
-  if (t.step === 2) { const d = App.viewDay, going = w.demo === 'B'; h = `<div class="ck">1분 실험 · 2/3 · 분기</div><h3>${DEMO_FORK}일 차에서 ‘비를 줄인 숲 B’가 생겼어요</h3><p>‘기준 숲 A’는 그대로 두고, B에서만 <b>${DEMO_FORK + 1}일 차부터 강수량 100% → 60%</b>로 내려요.</p><div class="prog" role="progressbar" aria-valuemin="${DEMO_FORK}" aria-valuemax="${DEMO_OBS}" aria-valuenow="${d}"><i style="width:${going ? (d - DEMO_FORK) / (DEMO_OBS - DEMO_FORK) * 100 : 0}%"></i></div><p class="muted" id="coachSt" style="font-size:12.5px;margin:6px 0 0">${going ? `두 세계를 ${DEMO_OBS}일 차까지 진행하는 중 · ${d}일 차` : '가지가 자라는 중…'}</p><div class="acts"><button class="btn sm" data-tour="skip">${DEMO_OBS}일 차로 건너뛰기</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`; }
-  if (t.step === 3) h = `<div class="ck">1분 실험 · 3/3 · 비교</div><h3>A와 B 모두 ${DEMO_OBS}일 차에 도착했어요</h3><p>같은 날짜, 같은 각도에서 어느 물가부터 바닥이 드러났는지 확인해 보세요.</p><div class="acts"><button class="btn primary" data-tour="compare">두 세계 비교</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`;
+  const P = PRESETS[TOUR_PID], Rp = REP(TOUR_PID), K = keyText(TOUR_PID), Bw = byId(t.b), An = App.worlds.find(x => x.demo === 'A');
+  const cond = Bw ? forkLine(Bw, { ba: true }).replace(/^\d+일 차 분기 · /, '') : `${DF() + 1}일 차부터 ${Rp.label}`;
+  if (t.step === 1) h = `<div class="ck">1분 실험 · 1/3 · 시작</div><h3>${DF()}일 차 ${P.name} · ${dateLabel(DF())}</h3><p>‘${esc(An ? An.name : w.name)}’의 ${DF()}일 차예요. 윤곽선이 깜빡인 곳이 지금 <b>${K.has}</b>${josa(K.has, '이', '가')} 있는 곳이에요.<br><b>${P.question}</b></p><div class="acts"><button class="btn primary" data-tour="fork">${Rp.label}</button><button class="btn ghost sm" data-tour="flash">${K.has} 다시 보기</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`;
+  if (t.step === 2) { const d = App.viewDay, going = w.demo === 'B'; h = `<div class="ck">1분 실험 · 2/3 · 분기</div><h3>${DF()}일 차에서 ‘${esc(Bw ? Bw.name : Rp.name + ' B')}’가 생겼어요</h3><p>‘${esc(An ? An.name : '')}’는 그대로 두고, B에서만 <b>${esc(cond)}</b>.</p><div class="prog" role="progressbar" aria-valuemin="${DF()}" aria-valuemax="${DO()}" aria-valuenow="${d}"><i style="width:${going ? (d - DF()) / (DO() - DF()) * 100 : 0}%"></i></div><p class="muted" id="coachSt" style="font-size:12.5px;margin:6px 0 0">${going ? `두 세계를 ${DO()}일 차까지 진행하는 중 · ${d}일 차` : '가지가 자라는 중…'}</p><div class="acts"><button class="btn sm" data-tour="skip">${DO()}일 차로 건너뛰기</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`; }
+  if (t.step === 3) h = `<div class="ck">1분 실험 · 3/3 · 비교</div><h3>A와 B 모두 ${DO()}일 차에 도착했어요</h3><p>같은 날짜, 같은 각도에서 어디가 달라졌는지 지도에서 확인해 보세요. 표시: <b>${K.lost}</b> · <b>${K.gained}</b></p><div class="acts"><button class="btn primary" data-tour="compare">두 세계 비교</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`;
   el.innerHTML = h;
   $$('[data-tour]', el).forEach(b => b.onclick = () => {
     const a = b.dataset.tour;
     if (a === 'fork') { b.disabled = true; tourStep(2); }
     if (a === 'flash') flashWater();
-    if (a === 'skip') { App.playing = false; if (curW().demo !== 'B') { App.cur = t.b; renderTop(); renderTimeline(); } setDay(DEMO_OBS); tourStep(3); }
+    if (a === 'skip') { App.playing = false; if (curW().demo !== 'B') { App.cur = t.b; renderTop(); renderTimeline(); } setDay(DO()); tourStep(3); }
     if (a === 'compare') tourCompare();
     if (a === 'exit') exitTour();
   });
@@ -611,8 +653,8 @@ function renderCoach() {
 function coachProgress() {
   const el = $('#coach'), t = App.tour, w = curW(); if (!t || el.dataset.step !== '2' || !$('#coachSt', el)) { renderCoach(); return; }
   const d = App.viewDay, going = w.demo === 'B', pr = $('.prog', el);
-  pr.setAttribute('aria-valuenow', d); $('i', pr).style.width = (going ? (d - DEMO_FORK) / (DEMO_OBS - DEMO_FORK) * 100 : 0) + '%';
-  $('#coachSt', el).textContent = going ? `두 세계를 ${DEMO_OBS}일 차까지 진행하는 중 · ${d}일 차` : '가지가 자라는 중…';
+  pr.setAttribute('aria-valuenow', d); $('i', pr).style.width = (going ? (d - DF()) / (DO() - DF()) * 100 : 0) + '%';
+  $('#coachSt', el).textContent = going ? `두 세계를 ${DO()}일 차까지 진행하는 중 · ${d}일 차` : '가지가 자라는 중…';
 }
 
 // ---------- side panels ----------
@@ -622,7 +664,7 @@ function renderSide() {
   let h = `<div class="sidehead"><b>${TOOL_NAMES[App.tool] || ''}</b><button class="btn sm ghost" data-close aria-label="도구 패널 닫기">닫기 ✕</button></div>`;
   if (w.demo && ['env', 'events', 'multi'].includes(App.tool)) h += `<div class="sec"><div class="notice">1분 실험의 예시 세계에서는 조건을 바꿀 수 없어요. 실험을 마친 뒤 <b>직접 조건 바꿔보기</b>로 내 세계에서 해 보세요.</div></div>`;
   h += selCard(w, st);
-  if (App.tool === 'pick' && App.sel) h += `<div class="sec" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-opentool="species">생물 정보</button><button class="btn sm" data-opentool="world">숲 지표</button><button class="btn sm" data-opentool="env">환경 바꾸기</button></div>`;
+  if (App.tool === 'pick' && App.sel) h += `<div class="sec" style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-opentool="species">생물 정보</button><button class="btn sm" data-opentool="world">지표</button><button class="btn sm" data-opentool="env">환경 바꾸기</button></div>`;
   if (App.tool === 'world') h += worldPanel(w, st);
   if (App.tool === 'species') h += speciesPanel(w, st);
   if (App.tool === 'env') h += envPanel(w, st);
@@ -653,11 +695,12 @@ function selCard(w, st) {
     const S = SPECIES[a.sp];
     return `<div class="sec selcard"><div class="eyebrow">선택한 개체</div><h2>${S.name} <span class="mono muted" style="font-size:13px">#${a.id}</span></h2>
     <dl class="kv" style="margin-top:8px"><dt>에너지</dt><dd>${fmt(a.e, 2)}</dd></dl><div class="ebar"><i style="width:${a.e * 100}%;background:${a.e < 0.3 ? 'var(--danger)' : 'var(--accent)'}"></i></div>
-    <dl class="kv" style="margin-top:8px"><dt>현재 행동</dt><dd style="font-family:var(--f-body)">${a.beh}</dd><dt>나이</dt><dd>${a.age < 25 && a.age >= 0 ? '어린 개체 · ' : ''}${a.age}일</dd><dt>위치(격자)</dt><dd>${a.x | 0}, ${a.y | 0}</dd><dt>이동 기록</dt><dd>최근 ${a.trail.length}일</dd><dt>활동 시간대</dt><dd style="font-family:var(--f-body)">${S.time}</dd><dt>먹이 관계</dt><dd style="font-family:var(--f-body);text-align:right">${S.links}</dd></dl>
+    <dl class="kv" style="margin-top:8px"><dt>현재 행동</dt><dd style="font-family:var(--f-body)">${a.beh}</dd><dt>나이</dt><dd>${a.age < 25 && a.age < (stateAt(curW(), App.viewDay).day) ? '어린 개체 · ' : ''}${a.age}일</dd><dt>위치(격자)</dt><dd>${a.x | 0}, ${a.y | 0}</dd><dt>이동 기록</dt><dd>최근 ${a.trail.length}일</dd><dt>활동 시간대</dt><dd style="font-family:var(--f-body)">${S.time}</dd><dt>먹이 관계</dt><dd style="font-family:var(--f-body);text-align:right">${S.links}</dd></dl>
     <div style="display:flex;gap:6px;margin-top:10px"><button class="btn sm" data-follow>따라가기</button><button class="btn sm ghost" data-unsel>선택 해제</button></div></div>`;
   }
   const i = s.i, x = i % N, y = (i / N) | 0; let rows = '';
-  if (w.pid === 'forest') {
+  if (ECO2[w.pid]) rows = ECO2[w.pid].cell(st, i, T).map(([a, b]) => `<dt>${esc(a)}</dt><dd style="font-family:var(--f-body)">${esc(b)}</dd>`).join('');
+  else if (w.pid === 'forest') {
     rows = `<dt>표고</dt><dd>${Math.round(420 + T.elev[i] * 95)} m</dd><dt>토양 수분</dt><dd>${fmt(thetaOf(st, i))} vol%</dd><dt>하층 식생</dt><dd>${fmt(st.und[i], 0)} g/m²</dd><dt>수관 피복</dt><dd>${fmt(canopyFrac(st, i) * 100, 0)}%</dd><dt>신갈나무 LAI</dt><dd>${fmt(st.lai.quercus[i] * (st.cov.quercus[i] > 0.02 ? 1 : 0), 2)}</dd><dt>서어나무 LAI</dt><dd>${fmt(st.lai.carpinus[i] * (st.cov.carpinus[i] > 0.02 ? 1 : 0), 2)}</dd><dt>잣나무 LAI</dt><dd>${fmt(st.lai.pinus[i] * (st.cov.pinus[i] > 0.02 ? 1 : 0), 2)}</dd><dt>종자 자원</dt><dd>${fmt(st.seed[i], 1)}</dd><dt>산불 상태</dt><dd style="font-family:var(--f-body)">${['없음', '연소 중', '소실'][st.fire[i]] || '없음'}</dd>`;
   } else if (w.pid === 'wetland') {
     const d = st.L - T.elev[i];
@@ -675,8 +718,8 @@ function worldPanel(w, st) {
     return `<div class="tile"><div class="l">${M.name}</div><div class="v">${fmt(m[k], M.fmt)}<small>${M.unit}</small></div>${spark(arr, M.sp ? SPECIES[k].color : 'var(--accent)')}</div>`;
   }).join('');
   const log = w.log.filter(l => l.day <= App.viewDay).slice(-40).reverse();
-  const P2 = w.pid === 'lake' ? `<dt>성층</dt><dd style="font-family:var(--f-body)">${st.strat ? '형성(표층−심층 >3 °C)' : '혼합'}</dd><dt>조류경보</dt><dd style="font-family:var(--f-body)">${alertLevel(m.mcCells)}</dd>` : w.pid === 'wetland' ? `<dt>수위</dt><dd>${fmt(st.L, 2)} m</dd>` : `<dt>표고 자실체</dt><dd>${fmt(st.fruit, 2)}</dd>`;
-  return `<div class="sec"><div class="eyebrow">숲 상태</div><h2>${P.name}</h2><p class="muted" style="margin:2px 0 10px;font-size:13px">${P.region} · ${P.terrain}</p>
+  const P2 = w.pid === 'lake' ? `<dt>성층</dt><dd style="font-family:var(--f-body)">${st.strat ? '형성(표층−심층 >3 °C)' : '혼합'}</dd><dt>조류경보</dt><dd style="font-family:var(--f-body)">${alertLevel(m.mcCells)}</dd>` : w.pid === 'wetland' ? `<dt>수위</dt><dd>${fmt(st.L, 2)} m</dd>` : w.pid === 'forest' ? `<dt>표고 자실체</dt><dd>${fmt(st.fruit, 2)}</dd>` : '';
+  return `<div class="sec"><div class="eyebrow">${NOUN[w.pid]} 상태</div><h2>${P.name}</h2><p class="muted" style="margin:2px 0 10px;font-size:13px">${P.region} · ${P.terrain}</p>
   <dl class="kv"><dt>날짜</dt><dd>${App.viewDay}일 · ${dateLabel(App.viewDay)}</dd><dt>기온 / 강수</dt><dd>${fmt(st.w.T)} °C / ${fmt(st.w.P)} mm</dd><dt>잠재 증발산</dt><dd>${fmt(st.w.pet)} mm</dd>${P2}<dt>생존 종 수</dt><dd>${m.richness}종</dd><dt>동물 개체</dt><dd>${st.agents.length}</dd></dl></div>
   <div class="sec"><h3>주요 지표 · 0–${App.viewDay}일</h3><div class="tiles">${tiles}</div></div>
   <div class="sec"><h3>사건과 변화 기록</h3>${log.length ? `<ul class="log">${log.map(l => `<li class="${l.kind}" data-day="${l.day}"><span class="d">${l.day}일</span><span>${esc(l.text)}</span></li>`).join('')}</ul>` : '<p class="muted" style="margin:0;font-size:13px">아직 기록이 없습니다. 재생하면 출생, 아사, 사건 시작과 종료가 여기에 쌓입니다.</p>'}</div>
@@ -727,7 +770,7 @@ function envPanel(w, st) {
     ${pend != null ? `<div class="pend">바꿀 값 ${fmtVal(k, cv)} → <b>${fmtVal(k, pend)}</b> · <span class="mono">${applyDay}일 차부터 적용</span></div>` : ''}
     <div class="muted" style="font-size:12.5px">${V.hint}</div></div>`;
   };
-  const basic = P.vars.filter(k => BASIC_VARS.includes(k)), adv = P.vars.filter(k => !BASIC_VARS.includes(k));
+  const BV = P.basic || BASIC_VARS, basic = P.vars.filter(k => BV.includes(k)), adv = P.vars.filter(k => !BV.includes(k));
   const advOpen = App.envDraft && adv.some(k => App.envDraft[k] !== undefined);
   const nPend = App.envDraft ? Object.keys(App.envDraft).length : 0;
   const hist = w.inputs.filter(i => i.kind === 'env');
@@ -849,6 +892,7 @@ function commitInput(inp, msg, quiet) {
   w.inputs.push(inp); w._view = null; w.edited = Date.now();
   { const c = condOf(w, inp); w.log.push({ day: App.viewDay, text: `입력: ${c.ba} · ${c.apply}일 차부터 적용`, kind: 'inp' }); }
   autosave(); renderTimeline(); if (!quiet) { toast(msg + ' · 다음 틱부터 반영됩니다.'); renderSide(); }
+  if (route === 'lab' && App.viewDay <= w.state.day) { setDay(App.viewDay); renderLegend(); } // 예약 표시(지도 핀·입체 고리·상태 줄)를 바로 갱신
 }
 
 // ---------- FORK dialog ----------
@@ -858,9 +902,9 @@ function openFork(preset) {
   hidePops();
   App.playing = false; updPlay();
   const kind = preset ? (preset.kind === 'env' ? 'env' : 'event') : 'env';
-  const vk = preset && preset.kind === 'env' ? preset.key : 'precip';
+  const vk = preset && preset.kind === 'env' ? preset.key : (P.rep && P.rep.input.kind === 'env' ? P.rep.input.key : P.vars[0]);
   const vv = preset && preset.kind === 'env' ? preset.value : (VARS[vk] ? stateAt(w, d).p[vk] : 100);
-  modal(`<h2>이날에서 새 세계 만들기</h2><p class="muted" style="margin:0 0 12px">${d}일 차 숲의 전체 상태와 그때까지의 조건을 이어받은 새 세계를 만들어요. 원래 세계는 바뀌지 않아요.</p>
+  modal(`<h2>이날에서 새 세계 만들기</h2><p class="muted" style="margin:0 0 12px">${d}일 차 ${NOUN[w.pid]}의 전체 상태와 그때까지의 조건을 이어받은 새 세계를 만들어요. 원래 세계는 바뀌지 않아요.</p>
   <dl class="kv" style="margin-bottom:12px"><dt>원본 세계</dt><dd style="font-family:var(--f-body)">${esc(w.name)}</dd><dt>분기일</dt><dd>${d}일 차 · ${dateLabel(d)}</dd><dt>조건 적용</dt><dd>${d + 1}일 차부터</dd><dt>이어받는 입력</dt><dd>${w.inputs.filter(i => (i.created ?? i.day) <= d).length}개</dd></dl>
   <div class="form" style="margin-top:0">
     <label>세계 이름<div><input type="text" id="fName" value="${esc(`조건을 바꾼 ${NOUN[w.pid]} ${nextLetter(w)}`)}" style="width:100%"></div></label>
@@ -898,6 +942,7 @@ const QUICK = { // [버튼 이름, 입력, 새 세계 이름]
   wetland: [['상류 유량 40%', { kind: 'env', key: 'flow', value: 40 }, '유량을 줄인 습지'], ['30일 가뭄 −70%', { kind: 'event', type: 'drought', rate: 70, dur: 30 }, '가뭄을 겪은 습지'], ['하천 범람', { kind: 'event', type: 'flood', intensity: 0.8, dur: 4 }, '범람한 습지']],
   lake: [['인 유입 250%', { kind: 'env', key: 'pload', value: 250 }, '인이 늘어난 호수'], ['폭염 +5 °C · 14일', { kind: 'event', type: 'heat', delta: 5, dur: 14 }, '폭염을 겪은 호수'], ['피라미 어획 70%', { kind: 'event', type: 'fishing', target: 'zacco', rate: 70, dur: 1 }, '피라미를 어획한 호수']],
 };
+for (const pid of Object.keys(PRESETS)) if (!QUICK[pid]) { const P = PRESETS[pid], n = P.noun; QUICK[pid] = [[P.rep.label, P.rep.input, P.rep.name]]; if (P.events.includes('heat')) QUICK[pid].push(['폭염 +5 °C · 10일', { kind: 'event', type: 'heat', delta: 5, dur: 10 }, `폭염을 겪은 ${n}`]); if (P.events.includes('drought')) QUICK[pid].push(['30일 가뭄 −70%', { kind: 'event', type: 'drought', rate: 70, dur: 30 }, `가뭄을 겪은 ${n}`]); }
 function hidePops() { $$('.forkpop, .cmppop').forEach(p => p.remove()); }
 const hideForkPop = hidePops;
 function showForkPop() {
@@ -939,7 +984,7 @@ function openCompare() {
     el.innerHTML = `<b>비교할 세계가 아직 없어요</b><p>같은 날에서 갈라진 두 세계가 있어야 나란히 볼 수 있어요.</p><div class="acts"><button class="btn sm event" data-c="fork">${App.viewDay}일 차에서 새 세계 만들기</button><button class="btn sm" data-c="tour">1분 실험 해보기</button></div>`;
     $('#timeline').appendChild(el);
     $('[data-c=fork]', el).onclick = e => { e.stopPropagation(); hidePops(); showForkPop(); };
-    $('[data-c=tour]', el).onclick = () => { hidePops(); startTour('lab'); };
+    $('[data-c=tour]', el).onclick = () => { hidePops(); startTour('lab', curW().pid); };
     el.addEventListener('keydown', e => { if (e.key === 'Escape') { hidePops(); $('#tCompare').focus(); } });
     $('button', el).focus({ preventScroll: true });
     return;
@@ -963,7 +1008,7 @@ function enterAnalysis() {
   if (!A) {
     $('#abar').innerHTML = '';
     $('#abody').innerHTML = `<div class="empty-cmp"><div class="eyebrow">세계 비교</div><h2>비교할 세계가 아직 없어요</h2><p>같은 날에서 갈라진 두 세계가 있어야 같은 날짜·같은 각도로 나란히 볼 수 있어요.</p><div class="acts"><button class="btn primary" id="emTour">1분 실험 시작</button><button class="btn" id="emLab">실험실에서 날짜 고르기</button></div></div>`;
-    $('#emTour').onclick = () => startTour('analysis');
+    $('#emTour').onclick = () => startTour('analysis', curW() ? curW().pid : 'forest');
     $('#emLab').onclick = () => { App.pendingForkPop = true; location.hash = '#lab'; };
     return;
   }
@@ -991,14 +1036,14 @@ function enterAnalysis() {
     <input type="range" id="anDay" min="0" max="${common}" value="${Math.min(App.an.day, common)}" aria-label="비교 날짜">
     <div class="seg" id="anView" role="group" aria-label="보기 방식"><button data-v="map">지도 보기</button><button data-v="3d">입체 보기</button></div>
     <button class="btn sm tgl" id="anDiff" aria-pressed="${App.an.diff !== false}">차이 표시</button>
-    ${A.pid === 'forest' ? `<label class="chip" style="cursor:pointer" title="두 장면과 지도를 같은 물가 영역·같은 각도로 맞춥니다"><input type="checkbox" id="anShore" ${App.an.shore !== false ? 'checked' : ''} style="margin:0"> 물가에 맞춤</label>` : ''}
+    ${A.pid === 'forest' || anFocus(A, B) ? `<label class="chip" style="cursor:pointer" title="두 장면과 지도를 같은 ${anFocus(A, B) ? '사건 위치' : '물가 영역'}·같은 각도로 맞춥니다"><input type="checkbox" id="anShore" ${App.an.shore !== false ? 'checked' : ''} style="margin:0"> ${anFocus(A, B) ? '사건 위치에 맞춤' : '물가에 맞춤'}</label>` : ''}
   </div>
   <div class="anrange notice" id="anRange" hidden></div>
   <p class="ansay" id="anSay" aria-live="polite"></p>
   <div class="abtabs" role="tablist" aria-label="보는 세계"><button role="tab" data-tab="A" id="tabA" aria-controls="scA">A · ${esc(A.name)}</button><button role="tab" data-tab="B" id="tabB" aria-controls="scB">B · ${esc(B.name)}</button></div>
   <div class="twin">
-    <div class="sc" id="scA" role="tabpanel" aria-labelledby="tabA"><canvas id="cvA" aria-label="${esc(A.name)} 장면"></canvas><canvas id="mA" class="map" hidden aria-label="${esc(A.name)} 지도"></canvas><div class="tags" id="tagsA"></div><div class="lab"><b style="color:var(--a)">A</b>${esc(A.name)} · <span class="mono" id="dA"></span></div><div class="sclg"><i class="lg-ol"></i>A의 물가 경계 (B에서 드러난 곳)</div></div>
-    <div class="sc" id="scB" role="tabpanel" aria-labelledby="tabB"><canvas id="cvB" aria-label="${esc(B.name)} 장면"></canvas><canvas id="mB" class="map" hidden aria-label="${esc(B.name)} 지도"></canvas><div class="tags" id="tagsB"></div><div class="lab"><b style="color:var(--b)">B</b>${esc(B.name)} · <span class="mono" id="dB"></span></div><div class="sclg"><i class="lg-ex"></i>드러난 물가 <i class="lg-fl" style="margin-left:6px"></i>B에서만 잠김</div></div>
+    <div class="sc" id="scA" role="tabpanel" aria-labelledby="tabA"><canvas id="cvA" aria-label="${esc(A.name)} 장면"></canvas><canvas id="mA" class="map" hidden aria-label="${esc(A.name)} 지도"></canvas><div class="tags" id="tagsA"></div><div class="lab"><b style="color:var(--a)">A</b>${esc(A.name)} · <span class="mono" id="dA"></span></div><div class="sclg"><i class="lg-ol"></i>A의 ${keyText(A.pid).has} 중 B에서 달라진 곳</div></div>
+    <div class="sc" id="scB" role="tabpanel" aria-labelledby="tabB"><canvas id="cvB" aria-label="${esc(B.name)} 장면"></canvas><canvas id="mB" class="map" hidden aria-label="${esc(B.name)} 지도"></canvas><div class="tags" id="tagsB"></div><div class="lab"><b style="color:var(--b)">B</b>${esc(B.name)} · <span class="mono" id="dB"></span></div><div class="sclg"><i class="lg-ex"></i>${keyText(A.pid).lost} <i class="lg-fl" style="margin-left:6px"></i>${keyText(A.pid).gained}</div></div>
   </div>
   <div class="keynums" id="keyNums"></div>
   <div class="card2"><h3><span>${METRICS[App.an.focus].name} <span class="muted" style="font-size:12px">${METRICS[App.an.focus].unit}</span></span><span class="legendA"><span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--a)" stroke-width="2"/></svg>A ${esc(A.name)}</span><span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--b)" stroke-width="2" stroke-dasharray="5 3"/></svg>B ${esc(B.name)}</span></span></h3>
@@ -1015,8 +1060,9 @@ function enterAnalysis() {
   const back = $('#anBack'); if (back) { const r = App.labReturn && byId(App.labReturn.cur); back.textContent = A.demo ? '1분 실험 나가기' : r ? `실험실로 · ${r.name} ${App.labReturn.viewDay}일 차` : '실험실로'; back.onclick = A.demo ? (e => { e.preventDefault(); exitTour(); }) : null; }
   const sa = mkScene('A', $('#cvA'), A.pid, { zoom: 1.3 }), sb = sa ? mkScene('B', $('#cvB'), B.pid, { zoom: 1.3 }) : null;
   if (sa && sb) { let lock = false; sa.onCam = () => { if (lock) return; lock = true; sb.copyCamera(sa); lock = false; }; sb.onCam = () => { if (lock) return; lock = true; sa.copyCamera(sb); lock = false; }; }
-  const shoreOn = () => A.pid === 'forest' && App.an.shore !== false;
-  const applyShore = () => { if (sa) { sa.focusShore(shoreOn()); if (sb) sb.copyCamera(sa); } };
+  App.an.fc = anFocus(A, B);
+  const shoreOn = () => (A.pid === 'forest' || !!App.an.fc) && App.an.shore !== false;
+  const applyShore = () => { if (sa) { sa.focusShore(shoreOn(), App.an.fc); if (sb) sb.copyCamera(sa); } };
   applyShore();
   if ($('#anShore')) $('#anShore').onchange = e => { App.an.shore = e.target.checked; applyShore(); setAnDay(App.an.day); };
   setAnView(App.an.map !== false || !sb);
@@ -1033,7 +1079,7 @@ function enterAnalysis() {
 }
 function setAnView(map) {
   App.an.map = !!map || !scenes.A;
-  $$('#anView button').forEach(b => { const on = (b.dataset.v === 'map') === App.an.map; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); if (b.dataset.v === '3d') { b.disabled = !scenes.A; b.title = scenes.A ? '' : '이 기기에서는 입체 보기를 쓸 수 없어요'; } });
+  $$('#anView button').forEach(b => { const on = (b.dataset.v === 'map') === App.an.map; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); if (b.dataset.v === '3d') { b.disabled = !scenes.A; b.title = scenes.A ? '' : PRESETS[byId(App.an.a).pid].no3d ? '이 생태계는 지도 보기만 지원해요' : '이 기기에서는 입체 보기를 쓸 수 없어요'; } });
   for (const k of ['A', 'B']) { $('#cv' + k).hidden = App.an.map; $('#m' + k).hidden = !App.an.map; }
   if ($('#anDay')) setAnDay(App.an.day);
 }
@@ -1068,8 +1114,9 @@ function changeText(A, B, f) {
 function focusMetric(pid, inp) {
   const P = PRESETS[pid]; const has = k => k && METRICS[k] && (P.metrics.includes(k) || P.chain.some(c => c[0] === k));
   let k = null;
-  if (inp && inp.kind === 'env') k = ({ forest: { precip: 'water', conc: 'soil', tAnn: 'soil', sun: 'und', soil0: 'soil', regen: 'und', harvest: 'herb' }, wetland: { precip: 'level', flow: 'level', conc: 'level', tAnn: 'level', sun: 'reed', soil0: 'level', pload: 'reed', regen: 'tadpole', harvest: 'pelophylax' }, lake: { precip: 'tp', flow: 'tp', tAnn: 'tw', tw: 'chl', sun: 'chl', pload: 'chl', regen: 'daphnia', harvest: 'fish' } })[pid][inp.key];
-  else if (inp && inp.kind === 'event') k = ({ forest: { drought: 'water', monsoon: 'water', flood: 'water', heat: 'soil', fire: 'burn', logging: 'und', planting: 'lai' }, wetland: { drought: 'level', monsoon: 'level', flood: 'level', heat: 'level', predator: 'pelophylax', planting: 'reed' }, lake: { drought: 'tp', heat: 'chl', nutrient: 'chl', fishing: 'fish', predator: 'fish', monsoon: 'tp' } })[pid][inp.type];
+  if (P.rep && inp && inp.kind === 'env' && inp.key === P.rep.input.key) k = P.rep.metric;
+  else if (inp && inp.kind === 'env') k = (({ forest: { precip: 'water', conc: 'soil', tAnn: 'soil', sun: 'und', soil0: 'soil', regen: 'und', harvest: 'herb' }, wetland: { precip: 'level', flow: 'level', conc: 'level', tAnn: 'level', sun: 'reed', soil0: 'level', pload: 'reed', regen: 'tadpole', harvest: 'pelophylax' }, lake: { precip: 'tp', flow: 'tp', tAnn: 'tw', tw: 'chl', sun: 'chl', pload: 'chl', regen: 'daphnia', harvest: 'fish' } })[pid] || {})[inp.key];
+  else if (inp && inp.kind === 'event') k = (({ forest: { drought: 'water', monsoon: 'water', flood: 'water', heat: 'soil', fire: 'burn', logging: 'und', planting: 'lai' }, wetland: { drought: 'level', monsoon: 'level', flood: 'level', heat: 'level', predator: 'pelophylax', planting: 'reed' }, lake: { drought: 'tp', heat: 'chl', nutrient: 'chl', fishing: 'fish', predator: 'fish', monsoon: 'tp' } })[pid] || {})[inp.type];
   else if (inp && inp.kind === 'add') k = inp.sp;
   return has(k) ? k : P.chain.find(c => c[0] !== 'precip')[0];
 }
@@ -1092,33 +1139,37 @@ function setAnDay(d) {
   } else R.hidden = true;
   const sa = stateAt(A, d), sb = stateAt(B, d);
   const df = diffField(sa, sb), show = App.an.diff !== false;
-  if (scenes.A) { scenes.A.setState(sa); scenes.A.setDiff(show ? df : null, { side: 'A' }); }
-  if (scenes.B) { scenes.B.setState(sb); scenes.B.setDiff(show ? df : null, { side: 'B' }); }
-  if (App.an.map) drawAnMaps(sa, sb, show ? df : null);
+  if (scenes.A) { scenes.A.setState(sa, A.inputs); scenes.A.setDiff(show ? df : null, { side: 'A' }); }
+  if (scenes.B) { scenes.B.setState(sb, B.inputs); scenes.B.setDiff(show ? df : null, { side: 'B' }); }
+  if (App.an.map) drawAnMaps(sa, sb, show ? df : null, A.inputs, B.inputs);
   $('#anDiff').setAttribute('aria-pressed', show); $('#anDiff').textContent = show ? '차이 표시 켜짐' : '차이 표시 꺼짐';
   // 2 · 지도 위 한 문장 (실제 조건과 지표로만)
-  const say = $('#anSay'); let t;
+  const say = $('#anSay'), KT = keyText(A.pid); let t;
   if (A.id === B.id) t = '같은 세계를 A와 B로 골랐어요. B에서 다른 세계를 고르세요.';
   else if (d <= f.day) t = `${d}일 차는 분기(${f.day}일 차) 전이라 두 세계가 같아요. 날짜를 ${f.day + 1}일 차 뒤로 옮겨 보세요.`;
-  else if (df.exposed && df.flooded) t = `‘${B.name}’에서 물가 ${df.exposed}칸이 드러나고, ${df.flooded}칸은 B에서만 물에 잠겼어요.`;
-  else if (df.exposed) t = `‘${B.name}’에서 물가 ${df.exposed}칸이 드러났어요.`;
-  else if (df.flooded) t = `‘${B.name}’에서만 ${df.flooded}칸이 물에 잠겼어요.`;
-  else t = '이날은 물가 차이가 없어요.';
-  say.textContent = `${d}일 차 · ${t}`; say.classList.toggle('none', !(df.exposed || df.flooded) || d <= f.day);
+  else if (fireN(sa) + '' !== fireN(sb) + '') { const [a1, a2] = fireN(sa), [b1, b2] = fireN(sb); t = `‘${B.name}’ — 오늘 타는 칸 ${b1}, 불탄 자리 ${b2}칸 (A는 ${a1} · ${a2}칸)${df.exposed ? ` · ${KT.lost} ${df.exposed}칸` : ''}`; }
+  else if (df.exposed && df.flooded) t = `‘${B.name}’ — ${KT.lost} ${df.exposed}칸, ${KT.gained} ${df.flooded}칸이에요.`;
+  else if (df.exposed) t = `‘${B.name}’ — ${KT.lost}${josa(KT.lost, '이', '가')} ${df.exposed}칸이에요.`;
+  else if (df.flooded) t = `‘${B.name}’ — ${KT.gained}${josa(KT.gained, '이', '가')} ${df.flooded}칸이에요.`;
+  else t = `이날은 지도에서 ${KT.has} 위치 차이가 없어요. 아래 수치로 차이를 확인하세요.`;
+  say.textContent = `${d}일 차 · ${t}`; say.classList.toggle('none', !(df.exposed || df.flooded || fireN(sa) + '' !== fireN(sb) + '') || d <= f.day);
   // 4 · 핵심 숫자: '드러난 물가'(A 물 → B 마른 땅)와 '수면 면적 차이'(B − A)는 따로 센다
   const k = App.an.focus, M = METRICS[k], va = seriesOf(A, k)[d], vb = seriesOf(B, k)[d];
   const dv = va != null && vb != null ? vb - va : null, pct = dv != null && va ? dv / Math.abs(va) * 100 : null, dw = df.wetB - df.wetA;
-  $('#keyNums').innerHTML = `<div class="kn"><div class="l">수면 면적 · 물이 있는 칸</div><div class="v mono"><span class="a">A ${df.wetA}칸</span><span class="ar">→</span><span class="b">B ${df.wetB}칸</span><small>${dw === 0 ? '차이 없음' : `B−A ${dw > 0 ? '+' : '−'}${Math.abs(dw)}칸`}</small></div></div>
-  <div class="kn"><div class="l"><i class="lg-ex"></i>드러난 물가 · A에선 물, B에선 마른 땅</div><div class="v mono">${df.exposed}칸${df.flooded ? `<small>B에서만 잠긴 곳 ${df.flooded}칸</small>` : ''}</div>${df.exposed || df.flooded ? `<button class="btn sm" id="dfBtn">지도에서 위치 강조</button>` : ''}</div>
+  $('#keyNums').innerHTML = `<div class="kn"><div class="l">${KT.has} · 칸 수</div><div class="v mono"><span class="a">A ${df.wetA}칸</span><span class="ar">→</span><span class="b">B ${df.wetB}칸</span><small>${dw === 0 ? '차이 없음' : `B−A ${dw > 0 ? '+' : '−'}${Math.abs(dw)}칸`}</small></div></div>
+  <div class="kn"><div class="l"><i class="lg-ex"></i>${KT.lost} · A에만 ${KT.has}</div><div class="v mono">${df.exposed}칸${df.flooded ? `<small>${KT.gained} ${df.flooded}칸</small>` : ''}</div>${df.exposed || df.flooded ? `<button class="btn sm" id="dfBtn">지도에서 위치 강조</button>` : ''}</div>
   ${k === 'water' ? '' : `<div class="kn"><div class="l">${M.name}</div><div class="v mono"><span class="a">A ${fmt(va, M.fmt)}</span><span class="ar">→</span><span class="b">B ${fmt(vb, M.fmt)}</span><small>${M.unit} · B−A ${dv == null ? '—' : (dv > 0 ? '+' : '') + fmt(dv, M.fmt)}${pct != null && isFinite(pct) ? ` (${pct > 0 ? '+' : ''}${pct.toFixed(0)}%)` : ''}</small></div></div>`}`;
   const eb = $('#dfBtn'); if (eb) eb.onclick = emphDiff;
   $('#dA').textContent = `${d}일 차 · ${dateLabel(d)}`; $('#dB').textContent = `${d}일 차 · ${dateLabel(d)}`;
   $('#anDay').value = d; $('#anDayL').textContent = `${d}일 차 · ${dateLabel(d)}`; $('#anHeadDay').textContent = `${d}일 차`;
   updateCursor(); anLog(); syncUrl();
 }
-function drawAnMaps(sa, sb, df) {
+const fireN = st => st.fire ? [st.fire.reduce((a, v) => a + (v === 1), 0), st.fire.reduce((a, v) => a + (v === 2), 0)] : [0, 0];
+// 비교 초점: 위치가 있는 사건(산불·벌목·식재 등)이 있으면 그 자리, 없으면 숲의 물가
+function anFocus(A, B) { const e = [...B.inputs, ...A.inputs].find(i => i.kind === 'event' && i.cx != null); return e ? [e.cx + 0.5, e.cy + 0.5] : null; }
+function drawAnMaps(sa, sb, df, ia, ib) {
   const emph = App.an.emphUntil && performance.now() < App.an.emphUntil;
-  for (const [k, st] of [['A', sa], ['B', sb]]) { const c = $('#m' + k); if (!c || !c.clientWidth || !drawMap) continue; c.width = c.clientWidth * (devicePixelRatio || 1); c.height = c.clientHeight * (devicePixelRatio || 1); drawMap(c, st, { diff: df, side: k, emph, view: st.pid === 'forest' && App.an.shore !== false && focusView ? focusView(st.pid, 16) : null }); }
+  for (const [k, st, ev] of [['A', sa, ia], ['B', sb, ib]]) { const c = $('#m' + k); if (!c || !c.clientWidth || !drawMap) continue; c.width = c.clientWidth * (devicePixelRatio || 1); c.height = c.clientHeight * (devicePixelRatio || 1); drawMap(c, st, { diff: df, side: k, emph, events: ev, view: App.an.shore !== false && focusView && (App.an.fc || st.pid === 'forest') ? focusView(st.pid, 16, App.an.fc) : null }); }
 }
 function emphDiff() {
   for (const k of ['A', 'B']) scenes[k] && scenes[k].emphasizeDiff(2600);
@@ -1130,13 +1181,14 @@ function emphDiff() {
 // 1 = A에선 물, B에선 드러난 바닥 · 3 = B에서만 물에 잠김 · 2 = 다른 지표 차이가 큰 격자
 function diffField(a, b) {
   const out = new Uint8Array(N * N); const T = getTerrain(a.pid); let exposed = 0, flooded = 0, wetA = 0, wetB = 0;
-  const wet = (s, i) => a.pid === 'forest' ? wetCell(s, i) : s.L - T.elev[i] > 0.03;
+  const wet = keyCell;
   for (let i = 0; i < N * N; i++) {
     const wa = wet(a, i), wb = wet(b, i); if (wa) wetA++; if (wb) wetB++;
     if (wa && !wb) { out[i] = 1; exposed++; continue; }
     if (!wa && wb) { out[i] = 3; flooded++; continue; }
     let m = 0;
-    if (a.pid === 'forest') m = Math.abs(b.und[i] - a.und[i]) / 70 + (a.fire[i] !== b.fire[i] ? 1 : 0) + Math.abs(canopyFrac(b, i) - canopyFrac(a, i)) * 2;
+    if (ECO2[a.pid]) m = 0;
+    else if (a.pid === 'forest') m = Math.abs(b.und[i] - a.und[i]) / 70 + (a.fire[i] !== b.fire[i] ? 1 : 0) + Math.abs(canopyFrac(b, i) - canopyFrac(a, i)) * 2;
     else if (a.pid === 'wetland') m = Math.abs((b.cov.phragmites[i] + b.cov.typha[i] + b.cov.zizania[i]) - (a.cov.phragmites[i] + a.cov.typha[i] + a.cov.zizania[i])) * 3;
     else m = Math.abs(b.duck[i] - a.duck[i]) * 3 + Math.abs(b.trapa[i] - a.trapa[i]) * 3;
     if (m > 1) out[i] = 2;
@@ -1295,7 +1347,7 @@ let toastT; function toast(msg) { const t = $('#toast'); t.textContent = msg; t.
 // =================== boot ===================
 (async function boot() {
   try { const mm = await import('./map2d.js'); drawMap = mm.drawMap; mapPick = mm.mapPick; focusView = mm.focusView; } catch (e) { console.warn('2D 지도 모듈 오류', e); }
-  try { const m = await import('./scene.js'); Diorama = m.Diorama; }
+  try { const m = await import('./scene.js'); Diorama = m.Diorama; mkShared = m.sharedRenderer; }
   catch (e) { console.warn('3D 모듈을 불러오지 못해 2D 지도로 표시합니다.', e); }
   App.returning = load(); if (!App.returning) { seedStarter(); save(true); }
   go(); requestAnimationFrame(loop);

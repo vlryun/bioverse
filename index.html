@@ -148,6 +148,9 @@ section.block .sub { color: var(--muted); margin: 0 0 22px; max-width: 70ch; }
 .daybadge { background: rgba(16,25,21,.85); border: 1px solid var(--line); border-radius: var(--r-s); padding: 6px 10px; font-size: 13px; display: flex; gap: 12px; align-items: center; }
 .daybadge .d { font-family: var(--f-mono); font-size: 20px; font-weight: 500; }
 .daybadge .w { display: flex; gap: 10px; font-family: var(--f-mono); font-size: 12.5px; color: var(--muted); }
+.daybadge .w { flex-wrap: wrap; max-width: 330px; }
+.daybadge .evl { flex-basis: 100%; display: grid; gap: 3px; margin-top: 4px; font-family: var(--f-body); font-size: 12px; color: #e8e2d2; }
+.daybadge .evl i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .ro { background: rgba(138,182,207,.15); border: 1px solid var(--water); color: var(--water); border-radius: var(--r-s); padding: 6px 10px; font-size: 13px; }
 .pickhint { background: rgba(213,173,114,.16); border: 1px solid var(--event); color: var(--event); border-radius: var(--r-s); padding: 6px 10px; font-size: 13px; }
 .legend { background: rgba(16,25,21,.85); border: 1px solid var(--line); border-radius: var(--r-s); padding: 8px 10px; font-size: 12px; display: grid; grid-template-columns: repeat(2, auto); gap: 3px 12px; }
@@ -521,8 +524,8 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
 
     <section class="block" id="ecoSec">
       <div class="eyebrow">생태계 선택</div>
-      <h2>1차 공개 생태계 3종 · 생물 20종</h2>
-      <p class="sub">각 프리셋은 특정 지역을 모티프로 한 가상 구역입니다. 32 × 32 격자(격자 1칸 ≈ 1 ha)에 지형, 생물 구성, 초기 자원, 계절이 함께 로드되고 시작일은 5월 1일입니다.</p>
+      <h2>생태계 12종 · 생물 65종</h2>
+      <p class="sub">생태계마다 대표 실험이 하나씩 있습니다. <b>대표 실험</b>은 정해진 날에 조건을 바꾼 세계를 만들어 같은 날짜로 비교하고, <b>자유 실험</b>은 빈 세계에서 직접 조건을 고릅니다. 각 프리셋은 특정 지역을 모티프로 한 가상 구역입니다. 32 × 32 격자(격자 1칸 ≈ 1 ha)에 지형, 생물 구성, 초기 자원, 계절이 함께 로드되고 시작일은 5월 1일입니다.</p>
       <div class="eco-grid" id="ecoGrid"></div>
       <div class="eco-mini" id="ecoMini"></div>
     </section>

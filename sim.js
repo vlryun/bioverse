@@ -1,8 +1,10 @@
 // BIOVERSE simulation engine — deterministic daily tick (1 tick = 1 day)
 // 순서: 입력·사건 적용 → 자원 갱신 → 생물 행동·생존·번식 → 지표 기록
 import { PRESETS, SPECIES, N, START_DOY, EVENTS } from './data.js';
+import { ECO2, KEY_TEXT } from './eco2.js';
+export { ECO2, KEY_TEXT };
 
-export const MODEL_VERSION = 'bv-sim 1.0.0';
+export const MODEL_VERSION = 'bv-sim 1.1.0';
 const NN = N * N;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -42,7 +44,8 @@ export function getTerrain(pid) {
   if (terrainCache[pid]) return terrainCache[pid];
   const elev = new Float32Array(NN), n1 = valueNoise(hashStr(pid + 'n1')), n2 = valueNoise(hashStr(pid + 'n2'));
   const T = { pid, elev, vscale: 1, stream: new Uint8Array(NN), wmaxF: new Float32Array(NN).fill(1), shelter: new Float32Array(NN) };
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+  const E2 = ECO2[pid]; if (E2) E2.terrain(T);
+  if (!E2) for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const i = y * N + x, u = x / (N - 1), v = y / (N - 1);
     const nz = n1(u, v) * 0.7 + n2(u * 0.5 + 0.3, v * 0.5 + 0.2) * 0.3;
     if (pid === 'forest') {
@@ -155,7 +158,8 @@ export function createState(pid, seed, params) {
   const p = { ...pre.defaults, ...(params || {}) };
   const st = { pid, day: 0, p, windDir: 1.2, agents: [], nextId: 1, w: { P: 0, T: 15, sun: 6, wind: 2, pet: 3, rain: false }, cohorts: [], notes: [], fire: new Uint8Array(NN) };
   const r = rngFor(seed, 'init', 0);
-  if (pid === 'forest') {
+  if (ECO2[pid]) { st.g = {}; ECO2[pid].init(st, T, r); }
+  else if (pid === 'forest') {
     st.W = new Float32Array(NN); st.und = new Float32Array(NN); st.seed = new Float32Array(NN);
     st.cov = { quercus: new Float32Array(NN), carpinus: new Float32Array(NN), pinus: new Float32Array(NN) };
     st.lai = { quercus: new Float32Array(NN), carpinus: new Float32Array(NN), pinus: new Float32Array(NN) };
@@ -203,7 +207,7 @@ export function createState(pid, seed, params) {
     for (let k = 0; k < S.init; k++) {
       let x, y, tries = 0;
       do { x = rs() * (N - 1) + 0.5; y = rs() * (N - 1) + 0.5; tries++; } while (!habitatOK(st, sid, ci(x, y)) && tries < 60);
-      st.agents.push(mkAgent(st, sid, x, y, 0.55 + rs() * 0.25, 1 + (rs() * 4 | 0)));
+      const a = mkAgent(st, sid, x, y, 0.55 + rs() * 0.25, 1 + (rs() * 4 | 0)); if (S.model.home) { a.hx = x; a.hy = y; } st.agents.push(a);
     }
   }
   return st;
@@ -221,6 +225,7 @@ function suitW(d) { // 수심별 정수식물 적합도 (사다리꼴)
 }
 function habitatOK(st, sid, i) {
   const T = getTerrain(st.pid), e = T.elev[i];
+  if (ECO2[st.pid]) { const S = SPECIES[sid].model, x = i % N + 0.5, y = ((i / N) | 0) + 0.5; return passOK(ECO2[st.pid], st, { sp: sid }, i, T, S, x, y) && (S.food !== 'host' || st.cov.stichodactyla[i] > 0) && (S.food !== 'shore' || st.stage - e < 0.3) && (!S.home || S.food !== 'grassP' || T.colony[i]) && (!S.home || S.food !== 'meadow' || (T.elev[i] < 2300 && T.side[i])); }
   if (st.pid === 'lake') return (st.L - e) > 0.35;
   if (st.pid === 'wetland') {
     const d = st.L - e;
@@ -266,14 +271,17 @@ export function tick(st, inputs, seed) {
   const fx = eventFx(inputs, nd);
   for (const ev of fx.active) if (ev.start === nd) { applyOneShot(st, ev, seed, nd); st.notes.push(`사건 시작: ${EVENTS[ev.type].name}`); }
   for (const ev of inputs) if (ev.kind === 'event' && ev.dur > 1 && ev.start + ev.dur === nd) st.notes.push(`사건 종료: ${EVENTS[ev.type].name}`);
-  weather(st, fx, seed, nd);
+  const E2 = ECO2[st.pid];
+  if (E2) { st.fx = { pMult: fx.pMult, dT: fx.dT, shift: fx.shift, qAdd: fx.qAdd, pAdd: fx.pAdd, n: fx.active.length }; E2.climate(st, fx, rngFor(seed, 'weather', nd), doyOf(nd), nd); }
+  else weather(st, fx, seed, nd);
   st.fx = { pMult: fx.pMult, dT: fx.dT, shift: fx.shift, qAdd: fx.qAdd, pAdd: fx.pAdd, n: fx.active.length };
   // 2) 자원 갱신
-  if (st.pid === 'forest') resForest(st, seed, nd, T);
+  if (E2) E2.res(st, nd, T);
+  else if (st.pid === 'forest') resForest(st, seed, nd, T);
   else if (st.pid === 'wetland') resWetland(st, seed, nd, T);
   else resLake(st, seed, nd, T);
   // 3) 생물 행동·생존·번식
-  agentsStep(st, seed, nd, T);
+  if (E2) agentsStep2(st, seed, nd, T, E2); else agentsStep(st, seed, nd, T);
   st.day = nd;
   return st;
 }
@@ -293,7 +301,7 @@ function applyOneShot(st, ev, seed, nd) {
   }
   if (ev.type === 'predator') {
     const r = rngFor(seed, 'ev:' + ev.id, nd);
-    st.agents = st.agents.filter(a => !((a.sp === 'ardea' || a.sp === 'lutra') && r() < ev.rate / 100));
+    st.agents = st.agents.filter(a => !((ECO2[st.pid] ? SPECIES[a.sp].pred : (a.sp === 'ardea' || a.sp === 'lutra')) && r() < ev.rate / 100));
   }
   if (ev.type === 'fishing') {
     const r = rngFor(seed, 'ev:' + ev.id, nd);
@@ -580,6 +588,72 @@ function agentsStep(st, seed, nd, T) {
   for (const sp in births) st.notes.push(sp === 'pelophylax' ? `참개구리 알덩이 ${births[sp]}개 산란` : `${SPECIES[sp].name} ${births[sp]}마리 출생`);
   for (const sp in starve) st.notes.push(`${SPECIES[sp].name} ${starve[sp]}마리 아사`);
 }
+// ---------- 2차 생태계 공통 동물 단계: 이동 가능 여부(걷기·헤엄·비행·수관·해안), 먹이, 포식, 생존, 번식 ----------
+export function passOK(E, st, a, j, T, S, x, y) {
+  if (S.home && a.hx != null && Math.hypot(x - a.hx, y - a.hy) > (S.homeR || 2.5)) return false;
+  const d = E.depth ? E.depth(st, j, T) : -1;
+  switch (S.move) {
+    case 'fly': return true;
+    case 'arboreal': return st.g.can ? st.g.can[j] > 0.35 : true;
+    case 'swim': return E.swimOK ? E.swimOK(st, j, T) : true;
+    case 'coast': return E.coastOK ? E.coastOK(st, j, T) : true;
+    default: if (d > (S.maxDepth ?? 0.3)) return false; return E.walkOK ? E.walkOK(st, a, j, S, T) : true;
+  }
+}
+function agentsStep2(st, seed, nd, T, E) {
+  const doy = doyOf(nd), regen = st.p.regen / 100, hv = st.p.harvest / 100;
+  const crowd = new Uint16Array(NN); for (const a of st.agents) crowd[ci(a.x, a.y)]++;
+  const bySp = {}; for (const a of st.agents) (bySp[a.sp] = bySp[a.sp] || []).push(a);
+  const born = [], dead = new Set(), births = {}, starve = {}, kills = {};
+  const preySet = new Set(); for (const sp in bySp) for (const q of (SPECIES[sp].model.prey || [])) preySet.add(q);
+  const pm = new Map(); for (const a of st.agents) if (preySet.has(a.sp)) { const c = ci(a.x, a.y); if (!pm.has(c)) pm.set(c, []); pm.get(c).push(a); }
+  const around = (j, prey) => { const out = [], x = j % N, y = (j / N) | 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= N || yy >= N) continue; const L = pm.get(yy * N + xx); if (L) for (const q of L) if (prey.includes(q.sp) && !dead.has(q.id)) out.push(q); } return out; };
+  const foodAt = (a, S, j) => { if (S.food === 'prey') { const n = around(j, S.prey).length; return 0.5 + 0.5 * n / (n + 1.5); } return E.food(st, a, j, T, S); };
+  for (const sp of Object.keys(bySp).sort()) {
+    const S = SPECIES[sp].model, r = rngFor(seed, 'sp:' + sp, nd), cp = 0.04 * (1 - 4 * (S.herd || 0));
+    for (const a of bySp[sp]) {
+      if (dead.has(a.id)) continue;
+      a.px = a.x; a.py = a.y; a.age++;
+      const here = ci(a.x, a.y);
+      let best = here, bx = a.x, by = a.y;
+      let bs = foodAt(a, S, here) - crowd[here] * cp + 0.05 + (E.score ? E.score(st, a, here, T, S, a.x, a.y) : 0);
+      const sr = S.speed * (a.e < 0.3 ? 1.6 : 1);
+      for (let k = 0; k < 8; k++) {
+        const ang = r() * 6.283, dist = r() * sr, jit = r();
+        const x = clamp(a.x + Math.cos(ang) * dist, 0.3, N - 0.3), y = clamp(a.y + Math.sin(ang) * dist, 0.3, N - 0.3), j = ci(x, y);
+        if (!passOK(E, st, a, j, T, S, x, y)) continue;
+        const sc = foodAt(a, S, j) - crowd[j] * cp + jit * 0.08 + (E.score ? E.score(st, a, j, T, S, x, y) : 0);
+        if (sc > bs) { bs = sc; best = j; bx = x; by = y; }
+      }
+      if (best !== here) { crowd[here]--; crowd[best]++; }
+      a.x = bx; a.y = by;
+      const i = ci(a.x, a.y), moved = Math.hypot(a.x - a.px, a.y - a.py);
+      if (E.after) E.after(st, a, i, T, S, r);
+      const f = Math.max(0, foodAt(a, S, i));
+      let gain = S.gain * Math.min(1.15, f) * (0.7 + 0.3 * regen) * (E.gainMul ? E.gainMul(st, a) : 1), hunted = false;
+      if (S.food === 'prey') {
+        const vs = around(i, S.prey), pick = r(), roll = r();
+        if (vs.length) { const v = vs[Math.floor(pick * vs.length)]; if (roll < S.kill * (E.killMul ? E.killMul(st, v, ci(v.x, v.y)) : 1)) { dead.add(v.id); gain += 0.05; hunted = true; kills[v.sp] = (kills[v.sp] || 0) + 1; } }
+      } else if (E.eat) E.eat(st, a, i, T, S);
+      const cost = S.cost + 0.004 * moved / S.speed + (E.cost ? E.cost(st, a, i, T, S) : 0);
+      a.e = clamp(a.e + gain - cost);
+      a.beh = hunted ? '사냥' : (E.beh && E.beh(st, a, i, T, S)) || (a.e < 0.3 ? '먹이 탐색' : moved > S.speed * 0.6 ? '이동' : f > 0.5 ? '섭식' : '휴식');
+      const pd = S.mort + (a.e < 0.08 ? 0.22 : 0) + hv * 0.004;
+      if (r() < pd) { dead.add(a.id); if (a.e < 0.08) starve[sp] = (starve[sp] || 0) + 1; continue; }
+      const inSeason = doy >= S.birth[0] && doy <= S.birth[1];
+      if (inSeason && a.e > 0.55 && a.age > 20 && !a.bred && r() < S.pBirth) {
+        a.bred = 1; a.e -= 0.18;
+        const n = S.litter[0] + Math.floor(r() * (S.litter[1] - S.litter[0] + 1));
+        for (let k = 0; k < n; k++) { const b = mkAgent(st, sp, a.x + (k - n / 2) * 0.15, a.y + 0.2, 0.45, 0); if (a.hx != null) { b.hx = a.hx; b.hy = a.hy; } born.push(b); }
+        births[sp] = (births[sp] || 0) + n;
+      }
+      a.trail.push([+a.x.toFixed(2), +a.y.toFixed(2)]); if (a.trail.length > 14) a.trail.shift();
+    }
+  }
+  st.agents = st.agents.filter(a => !dead.has(a.id)).concat(born);
+  for (const sp in births) st.notes.push(`${SPECIES[sp].name} ${births[sp]}마리 출생`);
+  for (const sp in starve) st.notes.push(`${SPECIES[sp].name} ${starve[sp]}마리 아사`);
+}
 function nearFire(st, x, y, r) {
   const x0 = x | 0, y0 = y | 0;
   for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
@@ -597,7 +671,8 @@ export function metricsOf(st) {
   const pre = PRESETS[st.pid];
   for (const sid of pre.species) if (SPECIES[sid].unit === 'agent') m[sid] = cnt[sid] || 0;
   let alive = 0;
-  if (st.pid === 'forest') {
+  if (ECO2[st.pid]) alive = ECO2[st.pid].metrics(st, m, cnt, T);
+  else if (st.pid === 'forest') {
     let s = 0, u = 0, l = 0, b = 0;
     for (let i = 0; i < NN; i++) { s += thetaOf(st, i); u += st.und[i]; l += st.cov.quercus[i] * st.lai.quercus[i] + st.cov.carpinus[i] * st.lai.carpinus[i] + st.cov.pinus[i] * st.lai.pinus[i]; if (st.fire[i]) b++; }
     m.soil = s / NN; m.water = waterCells(st); m.und = u / NN; m.lai = l / NN; m.burn = 100 * b / NN; m.fungi = st.fruit; m.energy = eN ? eSum / eN : 0;
@@ -615,6 +690,7 @@ export function metricsOf(st) {
     m.tw = st.Tw; m.tp = st.TP; m.chl = st.Ag + st.Mc; m.mcCells = st.Mc * 20000; m.daphnia = st.D; m.doS = st.DOs; m.doB = st.DOb;
     m.duck = 100 * du / wc; m.trapa = 100 * tr / wc; m.tsi = 9.81 * Math.log(Math.max(0.1, m.chl)) + 30.6;
     m.fish = (cnt.carassius || 0) + (cnt.zacco || 0); m.level = st.L;
+    { const kd = 0.35 + 0.022 * (st.Ag + st.Mc) + 0.04 * st.turb; m.turb = st.turb; m.light = 100 * Math.exp(-kd * 1); }
     alive = (m.duck > 0.2) + (m.trapa > 0.2) + (st.D > 0.2) + (st.Mc > 0.02);
   }
   for (const sid of pre.species) if (SPECIES[sid].unit === 'agent' && cnt[sid]) alive++;
@@ -629,6 +705,13 @@ export function hashState(st) {
   const arrs = [st.W, st.und, st.seed, st.insect, st.fishB, st.duck, st.trapa].filter(Boolean);
   for (const A of arrs) for (let i = 0; i < A.length; i += 7) mix(A[i]);
   ['L', 'TP', 'Ag', 'Mc', 'D', 'DOs', 'DOb', 'myc'].forEach(k => st[k] != null && mix(st[k]));
+  const E = ECO2[st.pid];
+  if (E) {
+    for (const k of Object.keys(st.g).sort()) { const A = st.g[k]; for (let i = 0; i < A.length; i += 5) mix(A[i]); }
+    for (const k of E.scal) if (st[k] != null) mix(st[k]);
+    for (const k of (E.arr || [])) if (st[k]) for (const v of st[k]) mix(v);
+    for (const a of st.agents) if (a.h != null) mix(a.h);
+  }
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 export const cloneState = st => structuredClone(st);
@@ -641,3 +724,13 @@ export function wetCell(st, i) {
   return false;
 }
 export function waterCells(st) { let n = 0; for (let i = 0; i < NN; i++) if (wetCell(st, i)) n++; return n; }
+
+// 비교 지도의 핵심 칸: 산림 = 물이 있는 격자, 습지·호수 = 침수 격자, 2차 생태계 = 프리셋별 핵심 상태
+export function keyCell(st, i) {
+  const E = ECO2[st.pid], T = getTerrain(st.pid);
+  if (E) return E.key(st, i, T);
+  if (st.pid === 'forest') return wetCell(st, i);
+  if (st.pid === 'lake') { const d = st.L - T.elev[i]; if (d <= 0.03) return false; const kd = 0.35 + 0.022 * (st.Ag + st.Mc) + 0.04 * st.turb; return d < 4.6 / kd * (1 - 0.8 * st.duck[i]); }
+  return st.L - T.elev[i] > 0.03;
+}
+export function keyText(pid) { return KEY_TEXT[(PRESETS[pid] && PRESETS[pid].key) || 'water']; }

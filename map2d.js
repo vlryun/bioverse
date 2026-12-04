@@ -1,13 +1,28 @@
 // BIOVERSE — 2D 지도 (WebGL 없이도 동작하는 평면 보기)
 // 순서: 땅(낙엽층·하층·맨흙, 부드럽게 보간) → 드러난 바닥·물(같은 물 격자에서, 셀 중심 기준 이중선형 경계) → 수관 원·수관 윤곽 → 비교 표시 → 동물 실루엣
 import { N, SPECIES } from './data.js';
-import { getTerrain, canopyFrac, thetaOf, wetCell } from './sim.js';
+import { getTerrain, canopyFrac, thetaOf, wetCell, ECO2 } from './sim.js';
 
 const NN = N * N;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+function vnoise(x, y, k) { // scene.js와 같은 값 잡음 → 같은 나무 배치
+  const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const h = (a, b) => hashf(((a + 4096) & 8191) * 8209 + ((b + 4096) & 8191), k);
+  return (h(xi, yi) * (1 - sx) + h(xi + 1, yi) * sx) * (1 - sy) + (h(xi, yi + 1) * (1 - sx) + h(xi + 1, yi + 1) * sx) * sy;
+}
+// 3D 장면(scene.js buildPlants·placePlants)과 같은 자리 규칙: 원형 이름 길이·자리 번호로 만든 해시
+function treeSlots(arch, k, i) {
+  const out = [];
+  for (let s = 0; s < k; s++) {
+    const salt = arch.length * 131 + s * 17, x = i % N + hashf(i, salt + 1), y = ((i / N) | 0) + hashf(i, salt + 2);
+    out.push({ x, y, r: hashf(i, salt + 3), cl: vnoise(x / 3.2, y / 3.2, 500 + arch.length) * 0.9 + vnoise(x / 1.3, y / 1.3, 600) * 0.3, sz: 0.78 + 0.44 * hashf(i, salt + 6) });
+  }
+  return out;
+}
 function hashf(i, k) { let h = (i * 374761393 + k * 668265263) >>> 0; h = (h ^ (h >>> 13)) * 1274126177 >>> 0; return (h >>> 0) / 4294967296; } // scene.js와 같은 해시 → 같은 나무 배치
 export const MAP_COLORS = { water: '#5a97a0', canopy: '#3f6b3a', open: '#a9a37a', bare: '#c2a77a', fire: '#e0632e', burnt: '#2a2420' };
 const SIL = { hydropotes: 0.78, capreolus: 0.86, sus: 0.9, sciurus: 0.5 }; // 지도 표시 크기(셀). 청설모는 보이도록 과장
+const silSize = sp => SIL[sp] || (SPECIES[sp] && SPECIES[sp].mapSize) || 0.5;
 const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 
@@ -25,14 +40,15 @@ export function mapTransform(W, H, view) {
 
 const cache = new WeakMap();
 function layers(st) { // 같은 상태에 대해 한 번만 계산
-  const key = `${st.day}|${st.pondL}|${st.L}|${st.agents.length}`; let L = cache.get(st); if (L && L.key === key) return L;
+  const E = ECO2[st.pid], key = `${st.day}|${st.pondL}|${st.L}|${st.agents.length}|${st.stage}|${st.dhw}`; let L = cache.get(st); if (L && L.key === key) return L;
   const T = getTerrain(st.pid), R = 8, M = N * R;
   const ground = document.createElement('canvas'); ground.width = ground.height = N;
   const gctx = ground.getContext('2d'), gim = gctx.createImageData(N, N);
   const cf = new Float32Array(NN), wetS = new Float32Array(NN), elev = T.elev;
   for (let i = 0; i < NN; i++) {
     let c;
-    if (st.pid === 'forest') {
+    if (E) c = E.ground(st, i, T);
+    else if (st.pid === 'forest') {
       const u = clamp(st.und[i] / 230), dr = clamp((20 - thetaOf(st, i)) / 10); cf[i] = canopyFrac(st, i);
       c = lerp3(hex('#8a7a58'), hex('#86915c'), clamp(u * 1.1)); c = lerp3(c, hex('#c1a77a'), clamp(dr * (1 - u) * 0.7));
       if (st.fire[i] === 2) c = hex(MAP_COLORS.burnt); else if (st.fire[i] === 1) c = hex(MAP_COLORS.fire);
@@ -50,9 +66,11 @@ function layers(st) { // 같은 상태에 대해 한 번만 계산
   const wc = hex(MAP_COLORS.water), wd = hex('#3f7480'), bc = hex(MAP_COLORS.bare), mud = hex('#8a7a5c');
   const pondF = new Float32Array(NN); if (T.pond) for (let i = 0; i < NN; i++) pondF[i] = T.pond[i] ? 1 : 0;
   const lvl = st.pid === 'forest' ? st.pondL : st.L;
+  const ED = E && E.depth ? Float32Array.from({ length: NN }, (_, i) => E.depth(st, i, T)) : null, ewc = E && E.waterCol ? [hex(E.waterCol[0]), hex(E.waterCol[1])] : null;
   for (let py = 0; py < M; py++) for (let px = 0; px < M; px++) {
     const x = (px + 0.5) / R, y = (py + 0.5) / R, k = (py * M + px) * 4; let c = null, a = 0;
-    if (st.pid === 'forest') {
+    if (E) { if (ED) { const dd = bilinear(ED, x, y); if (dd > 0.03) { c = lerp3(ewc[0], ewc[1], clamp(dd / 4)); a = 240; } } }
+    else if (st.pid === 'forest') {
       const p = bilinear(pondF, x, y), e = bilinear(elev, x, y);
       if (p > 0.3 && e < T.pondSpill + 0.02) {
         if (lvl - e > 0.02) { c = lerp3(wc, wd, clamp((lvl - e) / 1.2)); a = 255; }
@@ -64,7 +82,7 @@ function layers(st) { // 같은 상태에 대해 한 번만 계산
     } else {
       const e = bilinear(elev, x, y), dd = lvl - e;
       if (dd > 0.03) { c = lerp3(wc, wd, clamp(dd / 4)); a = 255; }
-      if (st.pid === 'lake' && dd > 0 && st.Mc > 8) c = lerp3(c, hex('#4fae6e'), clamp(st.Mc / 60));
+      if (c && st.pid === 'lake' && dd > 0 && st.Mc > 8) c = lerp3(c, hex('#4fae6e'), clamp(st.Mc / 60));
     }
     if (c) wim.data.set([c[0] | 0, c[1] | 0, c[2] | 0, a], k);
   }
@@ -117,7 +135,29 @@ function silhouette(ctx, sp, L, simple, col) {
     ell(0.1, 0, 0.26, 0.14); ell(0.36, 0, 0.11, 0.09);
     ctx.lineWidth = L * 0.16; ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(-0.3 * L, -0.02 * L, 0.17 * L, -1.2, 3.6); ctx.stroke();
     ctx.lineWidth = Math.max(0.8, L * 0.04); ctx.strokeStyle = dark; ctx.beginPath(); ctx.arc(-0.3 * L, -0.02 * L, 0.25 * L, -1.2, 3.6); ctx.stroke();
-  } else ell(0, 0, 0.4, 0.2);
+  } else genericSil(ctx, sp, L, simple, col, ell, dark);
+}
+// 2차 생태계 동물: 분류군별 위에서 본 형태 + 종별 특징(뿔·갈기·혹·지느러미)
+function genericSil(ctx, sp, L, simple, col, ell, dark) {
+  const S = SPECIES[sp] || {}, g = S.group;
+  const tail = (x0, x1, w) => { ctx.lineWidth = Math.max(1, L * w); ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(x0 * L, 0); ctx.lineTo(x1 * L, 0); ctx.stroke(); ctx.strokeStyle = dark; ctx.lineWidth = Math.max(0.8, L * 0.05); };
+  if (g === '어류') { ctx.beginPath(); ctx.moveTo(-0.28 * L, 0); ctx.lineTo(-0.5 * L, -0.18 * L); ctx.lineTo(-0.5 * L, 0.18 * L); ctx.closePath(); ctx.fill(); ctx.stroke(); ell(0.02, 0, 0.32, sp === 'paracanthurus' ? 0.2 : 0.15); if (sp === 'amphiprion' && !simple) { ctx.fillStyle = '#fff'; ell(0.12, 0, 0.04, 0.14); ell(-0.12, 0, 0.04, 0.13); } return; }
+  if (g === '조류') { ell(0, 0, 0.26, 0.12); ell(0.3, 0, 0.09, 0.08); if (!simple || sp === 'aquila') { ctx.beginPath(); ctx.moveTo(0.05 * L, 0); ctx.lineTo(-0.15 * L, (sp === 'aquila' ? 0.62 : 0.34) * L); ctx.lineTo(-0.2 * L, 0); ctx.lineTo(-0.15 * L, -(sp === 'aquila' ? 0.62 : 0.34) * L); ctx.closePath(); ctx.fill(); ctx.stroke(); } if (sp === 'geococcyx') tail(-0.2, -0.62, 0.08); return; }
+  if (g === '파충류') { tail(-0.15, -0.62, 0.09); ell(0.02, 0, 0.3, 0.12); ell(0.36, 0, 0.1, 0.08); if (!simple) { ctx.beginPath(); for (const [x, y] of [[0.18, 0.2], [0.18, -0.2], [-0.12, 0.2], [-0.12, -0.2]]) { ctx.moveTo(x * L, 0); ctx.lineTo((x + 0.06) * L, y * L); } ctx.stroke(); } return; }
+  // 포유류
+  const big = ['bison', 'alces', 'connochaetes', 'rangifer', 'capra_ibex', 'equus_quagga', 'panthera_leo', 'panthera_onca'].includes(sp);
+  if (['panthera_leo', 'panthera_onca', 'lynx', 'canis_latrans', 'vulpes_lagopus'].includes(sp)) tail(-0.35, sp === 'lynx' ? -0.45 : -0.66, 0.07);
+  if (['eudorcas', 'equus_quagga', 'connochaetes'].includes(sp)) tail(-0.35, -0.5, 0.05);
+  if (sp === 'marmota' || sp === 'cynomys' || sp === 'dipodomys' || sp === 'lemmus') { ell(0, 0, 0.32, 0.2); ell(0.3, 0, 0.13, 0.12); if (sp === 'dipodomys') tail(-0.3, -0.75, 0.05); return; }
+  if (sp === 'lepus') { ell(-0.02, 0, 0.3, 0.18); ell(0.28, 0, 0.12, 0.1); if (!simple) { ell(0.2, 0.1, 0.12, 0.04, 0.4); ell(0.2, -0.1, 0.12, 0.04, -0.4); } return; }
+  if (sp === 'bradypus') { ell(0, 0, 0.3, 0.22); ell(0.28, 0, 0.12, 0.12); if (!simple) { ctx.beginPath(); for (const s of [1, -1]) { ctx.moveTo(0.15 * L, 0); ctx.lineTo(0.38 * L, s * 0.32 * L); ctx.moveTo(-0.15 * L, 0); ctx.lineTo(-0.36 * L, s * 0.3 * L); } ctx.stroke(); } return; }
+  if (sp === 'hydrochoerus') { ell(0, 0, 0.38, 0.22); ell(0.38, 0, 0.14, 0.12); return; }
+  if (sp === 'bison') { ell(-0.08, 0, 0.36, 0.2); ell(0.2, 0, 0.2, 0.26); ell(0.44, 0, 0.1, 0.12); return; }
+  if (sp === 'alces') { ell(-0.04, 0, 0.38, 0.16); ell(0.4, 0, 0.13, 0.07); if (!simple) { ctx.fillStyle = '#b9a27a'; ell(0.32, 0.16, 0.08, 0.13); ell(0.32, -0.16, 0.08, 0.13); } return; }
+  if (sp === 'rangifer' || sp === 'capra_ibex') { ell(-0.04, 0, 0.36, 0.15); ell(0.38, 0, 0.11, 0.07); if (!simple) { ctx.strokeStyle = '#d9cfb4'; ctx.lineWidth = Math.max(1, L * 0.05); ctx.beginPath(); for (const s2 of [1, -1]) { ctx.moveTo(0.36 * L, s2 * 0.04 * L); ctx.quadraticCurveTo(0.1 * L, s2 * 0.2 * L, sp === 'rangifer' ? 0.25 * L : 0.0, s2 * 0.12 * L); } ctx.stroke(); } return; }
+  if (sp === 'panthera_leo') { ell(-0.04, 0, 0.36, 0.15); if (!simple) { ctx.fillStyle = '#8a5a2a'; ell(0.3, 0, 0.15, 0.15); ctx.fillStyle = col; } ell(0.36, 0, 0.1, 0.09); return; }
+  if (sp === 'equus_quagga' && !simple) { ell(-0.04, 0, 0.36, 0.15); ell(0.38, 0, 0.13, 0.07); ctx.strokeStyle = '#1b1b1b'; ctx.lineWidth = Math.max(0.8, L * 0.04); ctx.beginPath(); for (let k = -3; k <= 3; k++) { ctx.moveTo(k * 0.09 * L, -0.14 * L); ctx.lineTo(k * 0.09 * L, 0.14 * L); } ctx.stroke(); return; }
+  ell(-0.04, 0, big ? 0.36 : 0.32, big ? 0.16 : 0.14); ell(0.36, 0, 0.11, 0.08);
 }
 
 // opts: { diff, side, emph, agents, view, sel, labels }
@@ -134,15 +174,18 @@ export function drawMap(cv, st, opts = {}) {
   ctx.drawImage(Ly.water, tf.ox, tf.oy, N * s, N * s);
   // 수관: 3D와 같은 자리·같은 존재 규칙의 나무를 원으로
   if (st.pid === 'forest' && st.cov && st.cov.quercus) {
-    const kinds = [['quercus', '#5b7a3a', 0.42], ['carpinus', '#6d8757', 0.33], ['pinus', '#2f4c38', 0.3]];
+    const kinds = [['quercus', '#5b7a3a', 0.42, 'oak'], ['carpinus', '#6d8757', 0.33, 'hornbeam'], ['pinus', '#2f4c38', 0.3, 'pine']];
     ctx.globalAlpha = s < 24 ? 0.5 : 0.78; // 전체 보기에서는 수관을 옅게: 물·숲 경계·열린 땅이 먼저 읽힌다
-    kinds.forEach(([k, col, r], order) => {
+    kinds.forEach(([k, col, r, arch]) => {
       ctx.fillStyle = col; ctx.beginPath();
-      for (let i = 0; i < NN; i++) for (let sl = 0; sl < 2; sl++) {
-        const cov = st.cov[k][i]; if (!(hashf(i, sl * 7 + order * 31) < cov * 0.95 && cov > 0.04) || st.fire[i] === 2) continue;
-        const x = i % N + 0.15 + hashf(i, sl + 11 + order * 5) * 0.7, y = ((i / N) | 0) + 0.15 + hashf(i, sl + 23 + order * 3) * 0.7;
-        const rr = r * (0.85 + 0.45 * hashf(i, sl + 41)) * s, X = tf.ox + x * s, Y = tf.oy + y * s;
-        ctx.moveTo(X + rr, Y); ctx.arc(X, Y, rr, 0, 6.283);
+      for (let i = 0; i < NN; i++) {
+        const cov = st.cov[k][i]; if (!(cov > 0.02)) continue;
+        for (const sl of treeSlots(arch, 2, i)) {
+          const thr = cov * (0.55 + sl.cl * 0.9); if (!(sl.r < thr)) continue;
+          if (st.fire[i] === 2 && sl.r > thr * 0.6) continue; // 탄 자리: 3D와 같은 규칙으로 남은 나무만
+          const rr = r * sl.sz * 1.1 * s, X = tf.ox + sl.x * s, Y = tf.oy + sl.y * s;
+          ctx.moveTo(X + rr, Y); ctx.arc(X, Y, rr, 0, 6.283);
+        }
       }
       ctx.fill();
     });
@@ -150,6 +193,9 @@ export function drawMap(cv, st, opts = {}) {
     ctx.strokeStyle = 'rgba(226,240,214,.85)'; ctx.lineWidth = Math.max(1.4, s * 0.07); ctx.setLineDash([Math.max(3, s * 0.3), Math.max(2, s * 0.18)]);
     contour(ctx, Ly.cf, 0.35, tf); ctx.setLineDash([]);
   }
+  const E = ECO2[st.pid]; if (E && E.overlay) { ctx.save(); E.overlay(ctx, st, T, tf); ctx.restore(); }
+  if (st.fire && st.fire.some(v => v)) drawFire(ctx, st, tf);
+  if (opts.events && opts.events.length) drawEvents(ctx, st, opts.events, tf, W);
   if (kind) {
     for (let i = 0; i < NN; i++) {
       const k = kind[i]; if (!k) continue; const x = i % N, y = (i / N) | 0;
@@ -175,7 +221,7 @@ export function drawMap(cv, st, opts = {}) {
     const fs = Math.max(11, Math.min(14, s * 0.3)) * (W > 900 ? 1.4 : 1), full = tf.view.size >= N;
     for (const a of st.agents) {
       const dx = a.x - a.px, dy = a.y - a.py, ang = dx || dy ? Math.atan2(dy, dx) : hashf(a.id, 77) * 6.283;
-      const size = (SIL[a.sp] || 0.5) * (a.age < 25 ? 0.65 : 1), L = Math.max(5, size * s);
+      const size = silSize(a.sp) * (a.age < 25 && a.age < st.day ? 0.65 : 1), L = Math.max(5, size * s);
       const X = tf.ox + a.x * s, Y = tf.oy + a.y * s; if (X < -20 || Y < -20 || X > W + 20 || Y > H + 20) continue;
       ctx.save(); ctx.translate(X, Y); ctx.rotate(ang); if (full && a.id !== selId) ctx.globalAlpha = 0.72;
       silhouette(ctx, a.sp, L, L < 16 && a.id !== selId, SPECIES[a.sp].color);
@@ -184,7 +230,7 @@ export function drawMap(cv, st, opts = {}) {
       else if (opts.labels !== false && s > 46) { ctx.font = `${fs | 0}px 'Pretendard Variable', system-ui, sans-serif`; ctx.fillStyle = 'rgba(245,240,228,.92)'; ctx.textAlign = 'center'; ctx.fillText(SPECIES[a.sp].name, X, Y - L * 0.45 - 4); }
     }
     if (selA) {
-      const X = tf.ox + selA.x * s, Y = tf.oy + selA.y * s, L = Math.max(14, (SIL[selA.sp] || 0.5) * s);
+      const X = tf.ox + selA.x * s, Y = tf.oy + selA.y * s, L = Math.max(14, silSize(selA.sp) * s);
       ctx.strokeStyle = '#F3D7A6'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(X, Y, L * 0.75 + 4, 0, 6.283); ctx.stroke();
       const txt = `${SPECIES[selA.sp].name} · ${selA.beh}`; ctx.font = `600 ${fs | 0}px 'Pretendard Variable', system-ui, sans-serif`;
       const w = ctx.measureText(txt).width + 14, by = Y - L * 0.75 - 12 - fs;
@@ -196,20 +242,69 @@ export function drawMap(cv, st, opts = {}) {
   return tf;
 }
 
+// 산불: 탄 자리(fire = 2)는 검은 바탕 + 재색 빗금(하층 식생이 회복된 만큼 옅게), 타는 곳(fire = 1)은 주황 + 밝은 경계선
+function cellEdges(ctx, set, tf) {
+  const s = tf.s; ctx.beginPath();
+  for (const i of set) {
+    const x = i % N, y = (i / N) | 0, X0 = tf.ox + x * s, Y0 = tf.oy + y * s, has = (dx, dy) => { const nx = x + dx, ny = y + dy; return nx >= 0 && ny >= 0 && nx < N && ny < N && set.has(ny * N + nx); };
+    if (!has(0, -1)) { ctx.moveTo(X0, Y0); ctx.lineTo(X0 + s, Y0); } if (!has(0, 1)) { ctx.moveTo(X0, Y0 + s); ctx.lineTo(X0 + s, Y0 + s); }
+    if (!has(-1, 0)) { ctx.moveTo(X0, Y0); ctx.lineTo(X0, Y0 + s); } if (!has(1, 0)) { ctx.moveTo(X0 + s, Y0); ctx.lineTo(X0 + s, Y0 + s); }
+  }
+  ctx.stroke();
+}
+function drawFire(ctx, st, tf) {
+  const s = tf.s, burnt = new Set(), burning = new Set();
+  for (let i = 0; i < NN; i++) { if (st.fire[i] === 2) burnt.add(i); else if (st.fire[i] === 1) burning.add(i); }
+  ctx.save();
+  for (const i of burnt) {
+    const x = i % N, y = (i / N) | 0, X = tf.ox + x * s, Y = tf.oy + y * s, rec = st.und ? clamp(st.und[i] / 140) : 0;
+    ctx.fillStyle = `rgba(28,23,20,${(0.82 - 0.55 * rec).toFixed(2)})`; ctx.fillRect(X, Y, s + 0.5, s + 0.5);
+    ctx.strokeStyle = `rgba(170,160,150,${(0.55 - 0.35 * rec).toFixed(2)})`; ctx.lineWidth = Math.max(0.8, s * 0.05); ctx.beginPath(); // 빗금 = 재
+    for (let k = -1; k <= 1; k++) { ctx.moveTo(X + Math.max(0, k) * s * 0.5, Y + s - Math.max(0, -k) * s * 0.5); ctx.lineTo(X + s - Math.max(0, -k) * s * 0.5 + (k < 0 ? 0 : 0), Y + Math.max(0, k) * s * 0.5); }
+    ctx.stroke();
+  }
+  if (burnt.size) { ctx.strokeStyle = 'rgba(210,200,190,.7)'; ctx.lineWidth = Math.max(1, s * 0.06); ctx.setLineDash([Math.max(2, s * 0.25), Math.max(2, s * 0.15)]); cellEdges(ctx, burnt, tf); ctx.setLineDash([]); }
+  if (burning.size) {
+    for (const i of burning) { const x = i % N, y = (i / N) | 0, X = tf.ox + x * s, Y = tf.oy + y * s; const g = ctx.createRadialGradient(X + s / 2, Y + s / 2, 0, X + s / 2, Y + s / 2, s * 0.75); g.addColorStop(0, 'rgba(255,214,120,.95)'); g.addColorStop(1, 'rgba(240,96,30,.85)'); ctx.fillStyle = g; ctx.fillRect(X, Y, s + 0.5, s + 0.5);
+      if (s > 10) { ctx.fillStyle = 'rgba(120,30,0,.75)'; ctx.beginPath(); ctx.moveTo(X + s * 0.5, Y + s * 0.18); ctx.quadraticCurveTo(X + s * 0.8, Y + s * 0.6, X + s * 0.5, Y + s * 0.82); ctx.quadraticCurveTo(X + s * 0.2, Y + s * 0.6, X + s * 0.5, Y + s * 0.18); ctx.fill(); } }
+    ctx.strokeStyle = '#2a0f00'; ctx.lineWidth = Math.max(3, s * 0.22); cellEdges(ctx, burning, tf); // 어두운 바깥선 + 밝은 안쪽선 = 어떤 바탕에서도 읽히는 연소 전선
+    ctx.strokeStyle = '#ffe08a'; ctx.lineWidth = Math.max(1.6, s * 0.1); cellEdges(ctx, burning, tf);
+  }
+  ctx.restore();
+}
+// 예약·진행 사건 위치: 시작 전 = 점선 원 + 표식, 진행·직후 = 실선 원. 발화 지점은 산불 뒤에도 작은 원으로 남는다
+function drawEvents(ctx, st, evs, tf, W) {
+  const s = tf.s, fs = Math.max(11, Math.min(14, s * 0.32)) * (W > 900 ? 1.3 : 1);
+  ctx.save(); ctx.font = `600 ${fs | 0}px 'Pretendard Variable', system-ui, sans-serif`; ctx.textAlign = 'center';
+  for (const e of evs) {
+    if (e.kind !== 'event' || e.cx == null) continue;
+    const planned = st.day < e.start, on = st.day >= e.start && st.day < e.start + Math.max(1, e.dur || 1) + 2;
+    if (!planned && !on && e.type !== 'fire') continue;
+    const X = tf.ox + (e.cx + 0.5) * s, Y = tf.oy + (e.cy + 0.5) * s, R = (e.type === 'fire' ? (planned || on ? 1.2 : 0.6) : (e.radius || 2)) * s;
+    const col = e.type === 'fire' ? '#ff9a50' : e.type === 'logging' ? '#e8c890' : '#a8e098';
+    ctx.lineWidth = Math.max(2, s * 0.1); ctx.strokeStyle = 'rgba(20,16,12,.7)'; ctx.setLineDash(planned ? [6, 5] : []); ctx.beginPath(); ctx.arc(X, Y, R, 0, 6.283); ctx.stroke();
+    ctx.lineWidth = Math.max(1.2, s * 0.06); ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(X, Y, R, 0, 6.283); ctx.stroke(); ctx.setLineDash([]);
+    if (e.type === 'fire') { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(X, Y - s * 0.45); ctx.lineTo(X + s * 0.22, Y); ctx.lineTo(X, Y + s * 0.12); ctx.lineTo(X - s * 0.22, Y); ctx.closePath(); ctx.fill(); }
+    const name = e.type === 'fire' ? (planned ? `발화 예정 · ${e.start}일 차` : '발화 지점') : e.type === 'logging' ? (planned ? `벌목 예정 · ${e.start}일 차` : '벌목 구역') : e.type === 'planting' ? (planned ? `식재 예정 · ${e.start}일 차` : '식재 구역') : '';
+    if (name) { const tw = ctx.measureText(name).width + 12, ty = Y - R - 8; ctx.fillStyle = 'rgba(20,18,14,.82)'; ctx.fillRect(X - tw / 2, ty - fs, tw, fs + 6); ctx.fillStyle = col; ctx.fillText(name, X, ty - 1); }
+  }
+  ctx.restore();
+}
+
 // 화면 좌표 → 셀·동물
 export function mapPick(tf, st, px, py) {
   const x = (px - tf.ox) / tf.s, y = (py - tf.oy) / tf.s;
   let best = null, bd = 1e9;
-  for (const a of st.agents) { const d = Math.hypot(a.x - x, a.y - y) * tf.s, lim = Math.max(10, (SIL[a.sp] || 0.5) * tf.s * 0.6); if (d < lim && d / lim < bd) { bd = d / lim; best = a; } }
+  for (const a of st.agents) { const d = Math.hypot(a.x - x, a.y - y) * tf.s, lim = Math.max(10, silSize(a.sp) * tf.s * 0.6); if (d < lim && d / lim < bd) { bd = d / lim; best = a; } }
   if (best) return { type: 'agent', id: best.id };
   const cx = Math.floor(x), cy = Math.floor(y);
   if (cx >= 0 && cy >= 0 && cx < N && cy < N) return { type: 'cell', i: cy * N + cx, x: cx, y: cy };
   return null;
 }
 // 물가에 맞춘 비교용 영역(웅덩이 중심, 셀 단위)
-export function focusView(pid, size = 14) {
+export function focusView(pid, size = 14, center = null) {
   const T = getTerrain(pid); let cx = N / 2, cy = N / 2, n = 0, sx = 0, sy = 0;
-  if (T.pond) for (let i = 0; i < NN; i++) if (T.pond[i]) { sx += i % N + 0.5; sy += ((i / N) | 0) + 0.5; n++; }
+  if (center) [cx, cy] = center; else if (T.pond) for (let i = 0; i < NN; i++) if (T.pond[i]) { sx += i % N + 0.5; sy += ((i / N) | 0) + 0.5; n++; }
   if (n) { cx = sx / n; cy = sy / n; }
   return { x0: clamp(cx - size / 2, 0, N - size), y0: clamp(cy - size / 2, 0, N - size), size };
 }

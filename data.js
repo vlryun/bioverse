@@ -1,13 +1,15 @@
 // BIOVERSE content data — phase 1 playable presets + full catalog
 // "src" = 실제 생태 정보(일반 문헌 요약), "model" = 보정되지 않은 모델 설정값
 
+import { PRESETS2, SPECIES2, VARS2, METRICS2 } from './data2.js';
+
 export const START_DOY = 121; // day 0 = 5월 1일
 export const MAX_DAY = 180;
 export const N = 32; // grid size (cells), 1 cell ≈ 1 ha 가상 구역
 
 export const PRESETS = {
   forest: {
-    id: 'forest', name: '온대 산림', en: 'Temperate Forest', region: '동아시아 산지 (한반도 중부 산지 모티프)',
+    id: 'forest', name: '온대 산림', noun: '숲', key: 'water', rep: { label: '비 40% 줄이기', input: { kind: 'env', key: 'precip', value: 60 }, fork: 30, obs: 70, name: '비를 줄인 숲', metric: 'water' }, en: 'Temperate Forest', region: '동아시아 산지 (한반도 중부 산지 모티프)',
     terrain: '숲·계곡·능선', theme: '가뭄과 식생 회복',
     question: '비가 덜 내리면 무엇이 먼저 변할까?',
     blurb: '신갈나무 능선에서 서어나무 계곡으로 내려오면 계류가 웅덩이(소)로 모인다. 5월 잎이 다 펼쳐진 뒤 6월 하순 장마가 시작된다.',
@@ -20,7 +22,7 @@ export const PRESETS = {
     defaults: { tAnn: 10.5, amp: 13.5, precip: 100, conc: 0.5, sun: 6.0, soil0: 30, regen: 100, harvest: 0, flow: 100, pload: 100, tw: null },
   },
   wetland: {
-    id: 'wetland', name: '습지', en: 'Inland Wetland', region: '한반도 내륙 저지대 (낙동강 배후습지 모티프)',
+    id: 'wetland', name: '습지', noun: '습지', key: 'water', rep: { label: '상류 유입수 60% 줄이기', input: { kind: 'env', key: 'flow', value: 40 }, fork: 30, obs: 80, name: '유입수가 줄어든 습지', metric: 'level' }, en: 'Inland Wetland', region: '한반도 내륙 저지대 (낙동강 배후습지 모티프)',
     terrain: '갈대밭·수로', theme: '수위와 서식지 침수',
     question: '상류 유량이 줄면 개구리 올챙이는 변태까지 버틸까?',
     blurb: '수로를 따라 갈대·부들·줄이 수심별로 띠를 이루는 배후습지. 수위는 유입량과 장마에 따라 크게 오르내린다.',
@@ -33,7 +35,7 @@ export const PRESETS = {
     defaults: { tAnn: 12.5, amp: 14.5, precip: 100, conc: 0.5, sun: 6.0, soil0: 32, regen: 100, harvest: 0, flow: 100, pload: 100, tw: null },
   },
   lake: {
-    id: 'lake', name: '담수 호수', en: 'Freshwater Reservoir', region: '한반도 저수지 (농업용 저수지 모티프)',
+    id: 'lake', name: '담수 호수', noun: '호수', key: 'light', rep: { label: '인 유입 2.5배', input: { kind: 'env', key: 'pload', value: 250 }, fork: 30, obs: 90, name: '인이 늘어난 호수', metric: 'light' }, en: 'Freshwater Reservoir', region: '한반도 저수지 (농업용 저수지 모티프)',
     terrain: '얕은 연안·심수층', theme: '영양염과 수질',
     question: '인 유입이 늘면 녹조는 언제 경보 수준에 닿을까?',
     blurb: '최대 수심 8 m의 저수지. 여름 수온 성층이 생기면 심수층 산소가 줄고 남조류가 유리해진다.',
@@ -41,7 +43,7 @@ export const PRESETS = {
     species: ['carassius', 'zacco', 'daphnia', 'spirodela', 'trapa', 'microcystis'],
     vars: ['tAnn', 'precip', 'conc', 'sun', 'tw', 'pload', 'flow', 'regen', 'harvest'],
     events: ['drought', 'heat', 'monsoon', 'nutrient', 'fishing'],
-    metrics: ['tw', 'tp', 'chl', 'mcCells', 'daphnia', 'doS', 'doB', 'duck', 'trapa', 'carassius', 'zacco', 'tsi', 'precip', 'richness'],
+    metrics: ['tw', 'tp', 'chl', 'mcCells', 'light', 'turb', 'daphnia', 'doS', 'doB', 'duck', 'trapa', 'carassius', 'zacco', 'tsi', 'precip', 'richness'],
     chain: [['tp', '총인(TP)'], ['chl', '엽록소 a'], ['mcCells', '남조류 세포수'], ['doB', '심수층 용존산소'], ['fish', '어류 개체수']],
     defaults: { tAnn: 12.5, amp: 14.5, precip: 100, conc: 0.5, sun: 6.0, soil0: 30, regen: 100, harvest: 0, flow: 100, pload: 100, tw: null },
   },
@@ -142,6 +144,8 @@ export const SPECIES = {
     tol: '25 °C 이상·성층·고영양에서 우점', fact: '가스 소포로 부력을 조절해 빛이 좋은 표층으로 떠오른다. 간독소 마이크로시스틴을 만든다.' },
 };
 
+Object.assign(PRESETS, PRESETS2);
+Object.assign(SPECIES, SPECIES2);
 export const ANIMAL_IDS = Object.keys(SPECIES).filter(k => SPECIES[k].unit === 'agent');
 
 // 환경 변수: phase-1 구현 10개 (번호는 기획서 번호)
@@ -157,6 +161,8 @@ export const VARS = {
   regen: { no: 24, cat: '생물·자원', name: '자원 재생률', unit: '% 기본값', min: 0, max: 300, step: 5, hint: '먹이 자원(하층 식생·곤충·저서동물)의 보충 속도.', affects: ['und', 'energy'] },
   harvest: { no: 28, cat: '인간 활동', name: '채취 압력', unit: '% 강도', min: 0, max: 100, step: 5, hint: '포획·어획에 따른 추가 사망률.', affects: ['herb', 'fish'] },
 };
+
+Object.assign(VARS, VARS2);
 
 // 사건: phase-1 구현 10개
 export const EVENTS = {
@@ -214,20 +220,22 @@ export const METRICS = {
   tsi: { name: '영양 상태 지수(TSI)', unit: 'Carlson', fmt: 0 },
 };
 
+Object.assign(METRICS, METRICS2);
+
 // ---------- full content catalog (기획서 05–10) ----------
 export const CATALOG_ECO = [
   { name: '온대 산림', region: '동아시아 산지', n: 10, topic: '숲·계곡·능선 / 가뭄과 식생 회복', live: 'forest', sp: '신갈나무, 서어나무, 잣나무, 고라니, 노루, 멧돼지, 청설모, 큰오색딱따구리, 담비, 표고', c: ['#2f5d3a', '#7a9a52'] },
-  { name: '열대우림', region: '아마존 저지대', n: 10, topic: '수관·범람원 / 범람과 이동 경로', sp: '카폭나무, 브라질너트나무, 큰부리큰새, 붉은금강앵무, 갈색목세발가락나무늘보, 검은거미원숭이, 카피바라, 재규어, 녹색아나콘다, 아마존강돌고래', c: ['#1d5a3a', '#3e8a4a'] },
-  { name: '사바나', region: '동아프리카', n: 10, topic: '건기 웅덩이·초지 / 물과 방목 압력', sp: '우산아카시아, 바오바브나무, 톰슨가젤, 검은꼬리누, 평원얼룩말, 아프리카코끼리, 기린, 점박이하이에나, 사자, 타조', c: ['#a8923e', '#6d7a3a'] },
-  { name: '사막', region: '소노라 사막', n: 8, topic: '모래·암석 그늘 / 폭염과 야간 활동', sp: '사와로선인장, 크레오소트부시, 블루 팔로베르데, 사막솜꼬리토끼, 메리엄캥거루쥐, 큰로드러너, 길라몬스터, 서부다이아몬드방울뱀', c: ['#c08a56', '#7d6a4a'] },
-  { name: '툰드라', region: '북극권', n: 7, topic: '동토·낮은 식생 / 해빙과 계절 이동', sp: '북극버드나무, 좁은잎목화풀, 순록, 북극여우, 흰올빼미, 사향소, 갈색레밍', c: ['#8a9a8a', '#c9d2cc'] },
-  { name: '타이가', region: '북미 아한대', n: 8, topic: '침엽수·적설 / 눈과 먹이 접근성', sp: '검은가문비나무, 흰가문비나무, 종이자작, 아메리카검은곰, 무스, 눈신토끼, 캐나다스라소니, 캐나다어치', c: ['#24453a', '#dfe6e2'] },
-  { name: '온대 초원', region: '북미 대평원', n: 8, topic: '초지·굴 / 방목과 서식지 단절', sp: '큰블루스템, 리틀블루스템, 스위치그래스, 아메리카들소, 검은꼬리프레리도그, 프롱혼, 코요테, 초원방울뱀', c: ['#9a9a4a', '#5f7a3a'] },
+  { name: '열대우림', live: 'rainforest', region: '아마존 저지대', n: 10, topic: '수관·범람원 / 범람과 이동 경로', sp: '카폭나무, 브라질너트나무, 큰부리큰새, 붉은금강앵무, 갈색목세발가락나무늘보, 검은거미원숭이, 카피바라, 재규어, 녹색아나콘다, 아마존강돌고래', c: ['#1d5a3a', '#3e8a4a'] },
+  { name: '사바나', live: 'savanna', region: '동아프리카', n: 10, topic: '건기 웅덩이·초지 / 물과 방목 압력', sp: '우산아카시아, 바오바브나무, 톰슨가젤, 검은꼬리누, 평원얼룩말, 아프리카코끼리, 기린, 점박이하이에나, 사자, 타조', c: ['#a8923e', '#6d7a3a'] },
+  { name: '사막', live: 'desert', region: '소노라 사막', n: 8, topic: '모래·암석 그늘 / 폭염과 야간 활동', sp: '사와로선인장, 크레오소트부시, 블루 팔로베르데, 사막솜꼬리토끼, 메리엄캥거루쥐, 큰로드러너, 길라몬스터, 서부다이아몬드방울뱀', c: ['#c08a56', '#7d6a4a'] },
+  { name: '툰드라', live: 'tundra', region: '북극권', n: 7, topic: '동토·낮은 식생 / 해빙과 계절 이동', sp: '북극버드나무, 좁은잎목화풀, 순록, 북극여우, 흰올빼미, 사향소, 갈색레밍', c: ['#8a9a8a', '#c9d2cc'] },
+  { name: '타이가', live: 'taiga', region: '북미 아한대', n: 8, topic: '침엽수·적설 / 눈과 먹이 접근성', sp: '검은가문비나무, 흰가문비나무, 종이자작, 아메리카검은곰, 무스, 눈신토끼, 캐나다스라소니, 캐나다어치', c: ['#24453a', '#dfe6e2'] },
+  { name: '온대 초원', live: 'grassland', region: '북미 대평원', n: 8, topic: '초지·굴 / 방목과 서식지 단절', sp: '큰블루스템, 리틀블루스템, 스위치그래스, 아메리카들소, 검은꼬리프레리도그, 프롱혼, 코요테, 초원방울뱀', c: ['#9a9a4a', '#5f7a3a'] },
   { name: '습지', region: '한반도 내륙 저지대', n: 8, topic: '갈대밭·수로 / 수위와 서식지 침수', live: 'wetland', sp: '갈대, 부들, 줄, 물달팽이, 참개구리, 논우렁이, 왜가리, 수달', c: ['#4c6b3c', '#5f8fa8'] },
-  { name: '고산지대', region: '유럽 알프스', n: 7, topic: '암벽·설선 / 적설과 이동 비용', sp: '에델바이스, 알펜로제, 유럽잎갈나무, 알프스아이벡스, 알프스마멋, 검독수리, 바위뇌조', c: ['#7a7f86', '#e8ecef'] },
-  { name: '산호초', region: '인도·태평양', n: 9, topic: '얕은 암초·수심 경사 / 수온과 산호 피복', sp: '사슴뿔산호, 혹등산호, 주황흰동가리, 큰카펫말미잘, 파랑양쥐돔, 큰혹돔, 대왕조개, 매부리바다거북, 가시관불가사리', c: ['#1f6fa0', '#e08a6a'] },
+  { name: '고산지대', live: 'alpine', region: '유럽 알프스', n: 7, topic: '암벽·설선 / 적설과 이동 비용', sp: '에델바이스, 알펜로제, 유럽잎갈나무, 알프스아이벡스, 알프스마멋, 검독수리, 바위뇌조', c: ['#7a7f86', '#e8ecef'] },
+  { name: '산호초', live: 'coral', region: '인도·태평양', n: 9, topic: '얕은 암초·수심 경사 / 수온과 산호 피복', sp: '사슴뿔산호, 혹등산호, 주황흰동가리, 큰카펫말미잘, 파랑양쥐돔, 큰혹돔, 대왕조개, 매부리바다거북, 가시관불가사리', c: ['#1f6fa0', '#e08a6a'] },
   { name: '담수 호수', region: '한반도 저수지', n: 8, topic: '얕은 연안·심수층 / 영양염과 수질', live: 'lake', sp: '붕어, 잉어, 피라미, 대형물벼룩, 개구리밥, 마름, 검정말, 마이크로시스티스', c: ['#2c6e74', '#123a5a'] },
-  { name: '고립된 섬', region: '갈라파고스', n: 7, topic: '해안·용암 지대 / 서식지 연결성과 침수', sp: '해양이구아나, 갈라파고스육지이구아나, 푸른발부비, 날지못하는가마우지, 중간땅핀치, 갈라파고스바다사자, 갈라파고스선인장', c: ['#3a3a3a', '#2f7fa0'] },
+  { name: '고립된 섬', live: 'island', region: '갈라파고스', n: 7, topic: '해안·용암 지대 / 서식지 연결성과 침수', sp: '해양이구아나, 갈라파고스육지이구아나, 푸른발부비, 날지못하는가마우지, 중간땅핀치, 갈라파고스바다사자, 갈라파고스선인장', c: ['#3a3a3a', '#2f7fa0'] },
 ];
 
 export const CATALOG_VARS = [

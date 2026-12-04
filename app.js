@@ -12,7 +12,7 @@ const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const STORE = 'bioverse.v1';
 
 // =================== World model ===================
-const App = { worlds: [], cur: null, viewDay: 0, playing: false, speed: 1, tool: 'species', panelOpen: false, sel: null, acc: 0, mode2d: false, noGL: false, picking: null, labCam: null, tour: null, labDiff: null, an: { a: null, b: null, day: 0, metrics: null, focus: null, align: 'abs', seedRuns: null, tab: 'B', map: false }, openSp: null, evType: null };
+const App = { worlds: [], cur: null, viewDay: 0, playing: false, speed: 1, tool: 'species', panelOpen: false, sel: null, acc: 0, mode2d: false, noGL: false, picking: null, labCam: null, tour: null, labDiff: null, an: { a: null, b: null, day: 0, metrics: null, focus: null, align: 'abs', seedRuns: null, tab: 'B', map: null }, openSp: null, evType: null };
 const DEMO_FORK = 30, DEMO_OBS = 70;
 let uid = Date.now() % 100000;
 const nid = p => p + (uid++).toString(36);
@@ -64,7 +64,7 @@ function forkWorld(parent, day, { name, change, newSeed, demo = null }) {
   const seeds = parent.seeds.filter(s => s.from <= day).map(s => ({ ...s }));
   if (newSeed) seeds.push({ from: day + 1, seed: 'bv-' + Math.random().toString(36).slice(2, 8) });
   const w = makeWorld({ pid: parent.pid, name, parent, forkDay: day, inputs: inherited, seeds, changed: change ? change.label : (newSeed ? '시드 변경' : '변경 없음'), demo });
-  if (change) { const inp = { ...change.input, id: nid('i'), day, created: day, own: true }; w.inputs.push(inp); w.log.push({ day, text: '분기 조건: ' + change.label, kind: 'inp' }); }
+  if (change) { const inp = { ...change.input, id: nid('i'), day, created: day, own: true }; w.inputs.push(inp); const c = condOf(w, inp); w.log.push({ day, text: `분기 조건: ${c.ba} · ${c.apply}일 차부터 적용`, kind: 'inp' }); }
   App.worlds.push(w); return w;
 }
 const curW = () => App.worlds.find(w => w.id === App.cur);
@@ -78,6 +78,39 @@ function inputLabel(inp) {
   if (inp.type === 'logging' || inp.type === 'planting' || inp.type === 'predator') s += ` ${inp.rate}%`; if (inp.type === 'fishing') s += ` ${SPECIES[inp.target].name} ${inp.rate}%`;
   if (inp.type === 'fire' || inp.type === 'flood' || inp.type === 'nutrient') s += ` 강도 ${inp.intensity}`;
   return s + (inp.dur > 1 ? ` · ${inp.start}–${inp.start + inp.dur - 1}일` : ` · ${inp.start}일`);
+}
+// ---------- 이름·날짜·조건 표기 (모든 화면이 같은 함수를 쓴다) ----------
+const NOUN = { forest: '숲', wetland: '습지', lake: '호수' };
+// 같은 가족(뿌리가 같은 세계들) 안에서 다음 글자: 기준 A → B → C …
+function nextLetter(parent) { const root = rootOf(parent); const n = App.worlds.filter(x => rootOf(x) === root && !!x.demo === !!parent.demo).length; return 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.min(n, 25)]; }
+const fmtVal = (k, v) => { const V = VARS[k]; if (v == null) return '자동'; const u = unitOf(V); return fmt(v, V.step < 1 ? 2 : 0) + (u === '%' ? '%' : ' ' + u); };
+const shortVar = V => V.name.replace(/^(평균|기준|외부) /, '');
+// 바꾸기 전 값: 같은 세계의 입력 기록에서 이 입력 직전의 같은 변수 값, 없으면 프리셋 기본값
+function envBefore(w, inp) { let v = PRESETS[w.pid].defaults[inp.key]; for (const i of w.inputs) { if (i === inp) break; if (i.kind === 'env' && i.key === inp.key) v = i.value; } return v; }
+// 입력 하나 → { short: '강수량 40% 감소', ba: '강수량 100% → 60%', apply: 적용 시작일 }
+function condOf(w, inp) {
+  if (inp.kind === 'env') {
+    const V = VARS[inp.key], b = envBefore(w, inp), a = inp.value, ba = `${shortVar(V)} ${fmtVal(inp.key, b)} → ${fmtVal(inp.key, a)}`;
+    let short = ba;
+    if (a != null && b != null && a !== b) {
+      const u = unitOf(V), d = a - b;
+      if (u === '%' && b) short = `${shortVar(V)} ${Math.round(Math.abs(d) / Math.abs(b) * 100)}% ${d > 0 ? '증가' : '감소'}`;
+      else if (u === '°C') short = `${shortVar(V)} ${d > 0 ? '+' : '−'}${fmt(Math.abs(d), 1)} °C`;
+    }
+    return { short, ba, apply: inp.day + 1 };
+  }
+  if (inp.kind === 'event') return { short: inputLabel(inp), ba: inputLabel(inp), apply: inp.start };
+  return { short: inputLabel(inp), ba: inputLabel(inp), apply: inp.day + 1 };
+}
+// 분기 때 준 조건(이어받은 입력 제외). 예전 저장본도 입력 기록의 own/inherited/day로 확인한다
+const forkInputs = w => w.parentId ? w.inputs.filter(i => i.own && !i.inherited && (i.created ?? i.day) === w.forkDay) : [];
+// "30일 차 분기 · 31일 차부터 강수량 40% 감소" — 확인할 수 있는 것만 적는다
+function forkLine(w, { ba = false } = {}) {
+  if (!w.parentId) return '';
+  const fi = forkInputs(w);
+  if (!fi.length) return `${w.forkDay}일 차 분기 · ${w.changed && w.changed !== '변경 없음' ? w.changed : '조건 그대로'}`;
+  const c = condOf(w, fi[0]);
+  return `${w.forkDay}일 차 분기 · ${c.apply}일 차부터 ${ba ? c.ba : c.short}${fi.length > 1 ? ` 외 ${fi.length - 1}개` : ''}`;
 }
 
 // ---------- persistence (recipe only; 상태는 결정론적으로 재계산) ----------
@@ -102,7 +135,7 @@ function load() {
   for (const r of ordered) {
     const parent = r.parentId ? byId(r.parentId) : null;
     let w;
-    if (parent) { w = makeWorld({ pid: r.pid, name: r.name, parent, forkDay: r.forkDay, inputs: r.inputs, seeds: r.seeds, changed: r.changed }); for (const inp of r.inputs) if (inp.own && inp.day === r.forkDay) w.log.push({ day: r.forkDay, text: '분기 조건: ' + r.changed, kind: 'inp' }); }
+    if (parent) { w = makeWorld({ pid: r.pid, name: r.name, parent, forkDay: r.forkDay, inputs: r.inputs, seeds: r.seeds, changed: r.changed }); for (const inp of w.inputs) if (inp.own && !inp.inherited && inp.day === r.forkDay) { const c = condOf(w, inp); w.log.push({ day: r.forkDay, text: `분기 조건: ${c.ba} · ${c.apply}일 차부터 적용`, kind: 'inp' }); } }
     else w = makeWorld({ pid: r.pid, name: r.name, seeds: r.seeds, inputs: r.inputs, changed: r.changed });
     w.id = r.id; w.created = r.created; w.edited = r.edited;
     simulateTo(w, r.frontier); App.worlds.push(w);
@@ -117,22 +150,22 @@ function load() {
 }
 // 처음 온 사용자: 기준 세계 A 하나를 30일 차까지 진행해 둔다 (바로 재생·분기 가능)
 function seedStarter() {
-  const A = makeWorld({ pid: 'forest', name: '기준 세계 A', seed: 'bioverse-01' });
+  const A = makeWorld({ pid: 'forest', name: '기준 숲 A', seed: 'bioverse-01' });
   App.worlds.push(A); simulateTo(A, DEMO_FORK);
   App.cur = A.id; App.viewDay = A.state.day;
   return A;
 }
 // ---------- 1분 실험 전용 예시 세계 (저장하지 않음 · 사용자 세계와 분리) ----------
-const DEMO_CHANGE = { label: '평균 강수량 60% (기준보다 비 40% 감소)', input: { kind: 'env', key: 'precip', value: 60 } };
+const DEMO_CHANGE = { label: '강수량 100% → 60%', input: { kind: 'env', key: 'precip', value: 60 } };
 function ensureDemoA(day = DEMO_OBS, fresh = false) {
   if (fresh) App.worlds = App.worlds.filter(w => !w.demo);
   let A = App.worlds.find(w => w.demo === 'A');
-  if (!A) { A = makeWorld({ pid: 'forest', name: '기준 숲 (예시)', seed: 'bioverse-01', demo: 'A' }); App.worlds.push(A); }
+  if (!A) { A = makeWorld({ pid: 'forest', name: '기준 숲 A', seed: 'bioverse-01', demo: 'A' }); App.worlds.push(A); }
   simulateTo(A, day); return A;
 }
 function makeDemoB(A) {
   App.worlds = App.worlds.filter(w => w.demo !== 'B');
-  const B = forkWorld(A, DEMO_FORK, { name: '비를 줄인 세계', change: DEMO_CHANGE, demo: 'B' });
+  const B = forkWorld(A, DEMO_FORK, { name: '비를 줄인 숲 B', change: DEMO_CHANGE, demo: 'B' });
   simulateTo(B, DEMO_OBS); return B;
 }
 const demoPair = () => { const A = App.worlds.find(w => w.demo === 'A'), B = App.worlds.find(w => w.demo === 'B'); return A && B ? [A, B] : null; };
@@ -152,11 +185,18 @@ function go() {
     App.cur = q.get('w'); App.viewDay = q.has('d') ? clamp(+q.get('d') || 0, 0, curW().state.day) : curW().state.day;
   }
   if (route === 'analysis' && q.get('a') && q.get('b') && byId(q.get('a')) && byId(q.get('b'))) { App.an.a = q.get('a'); App.an.b = q.get('b'); if (q.has('d')) App.an.day = +q.get('d') || 0; }
+  // 비교 화면에서 '실험실로' 돌아오면 비교에 들어가기 전 실험실 상태(세계·날짜·도구·선택·지도 범위)로
+  if (route === 'lab' && prev === 'analysis' && !q.get('w')) {
+    if (App.tour) endTour();
+    else if (App.labReturn && byId(App.labReturn.cur)) { const r = App.labReturn; Object.assign(App, { cur: r.cur, viewDay: r.viewDay, tool: r.tool, panelOpen: r.panelOpen, sel: r.sel, mapView: r.mapView }); }
+    App.labReturn = null;
+  }
   if (App.tour && !['lab', 'analysis'].includes(route)) endTour();
   $$('.view').forEach(v => v.classList.toggle('on', v.id === route));
   renderNav();
   App.playing = false; updPlay();
   teardownScenes();
+  if (prev === 'lab' && route === 'analysis' && !App.tour) App.labReturn = { cur: App.cur, viewDay: App.viewDay, tool: App.tool, panelOpen: App.panelOpen, sel: App.sel, mapView: App.mapView };
   if (route === 'home') renderHome();
   if (route === 'lab') enterLab();
   if (route === 'analysis') enterAnalysis();
@@ -222,7 +262,7 @@ function renderHome() {
   const s = mkScene('hero', c, 'forest', { zoom: 1.12, shiftX: 0.1 });
   if (s) { s.setState(heroW.st); if (s.controls) { s.controls.autoRotate = !RM; s.controls.autoRotateSpeed = 0.6; s.controls.enableZoom = false; } }
   else drawFallback(c, heroW.st);
-  heroInfo();
+  heroInfo(); heroCtas();
   // ecosystems
   const g = $('#ecoGrid'); g.innerHTML = '';
   for (const pid of ['forest', 'wetland', 'lake']) {
@@ -236,6 +276,16 @@ function renderHome() {
   $$('[data-new]', g).forEach(b => b.onclick = () => { const pid = b.dataset.new; const w = makeWorld({ pid, name: `${PRESETS[pid].name} · 세계 ${userWorlds().filter(x => x.pid === pid).length + 1}` }); App.worlds.push(w); App.cur = w.id; App.viewDay = 0; App.labCam = null; autosave(); location.hash = '#lab'; });
   $('#ecoMini').innerHTML = CATALOG_ECO.filter(e => !e.live).map(e => `<div class="m"><div class="bar" style="background:linear-gradient(90deg,${e.c[0]},${e.c[1]})"></div><b>${e.name}<span>${e.n}종 · 2차</span></b><span class="muted">${e.region} · ${e.topic}</span></div>`).join('');
   renderSaved();
+}
+// 처음 온 사용자: 1분 실험이 주 버튼 · 돌아온 사용자: 마지막 세계와 날짜로 이어서
+function heroCtas() {
+  const u = userCtx(), w = byId(u.cur), back = App.returning && w && !w.demo;
+  $('#heroCtas').innerHTML = back
+    ? `<button class="btn primary" id="ctaResume">이어서 실험하기 · ${esc(w.name)} ${clamp(u.viewDay, 0, w.state.day)}일 차</button><button class="btn" id="ctaTour">1분 실험 시작</button><a class="btn ghost" href="#guide">가이드</a>`
+    : `<button class="btn primary" id="ctaTour">1분 실험 시작</button><button class="btn" id="ctaFree">자유 실험</button><a class="btn ghost" href="#guide">가이드</a>`;
+  $('#ctaTour').onclick = () => startTour('home');
+  if ($('#ctaFree')) $('#ctaFree').onclick = () => { location.hash = '#lab'; };
+  if ($('#ctaResume')) $('#ctaResume').onclick = () => { location.hash = '#lab'; };
 }
 const thumbCache = {};
 function drawThumb3D(cv, pid) {
@@ -268,7 +318,7 @@ function renderSaved() {
   L.innerHTML = ws.map(w => {
     const m = w.metrics[w.state.day] || {}; const kids = App.worlds.filter(x => x.parentId === w.id).length;
     const par = w.parentId && byId(w.parentId);
-    return `<div class="sv"><canvas width="168" height="168" data-th="${w.id}"></canvas><div style="min-width:0"><h4 title="${esc(w.name)}">${esc(w.name)}</h4><div class="meta"><span>프리셋</span><b>${PRESETS[w.pid].name}</b><span>경과일</span><b>${w.state.day}일</b><span>생존 종 수</span><b>${m.richness ?? '—'}종</b><span>분기</span><b>${kids}개${par ? ' · ' + w.forkDay + '일 분기' : ''}</b><span>최근 편집</span><b>${new Date(w.edited).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' })}</b></div><div class="acts"><button class="btn sm primary" data-open="${w.id}">열기</button><button class="btn sm ghost" data-del="${w.id}">삭제</button></div></div></div>`;
+    return `<div class="sv"><canvas width="168" height="168" data-th="${w.id}"></canvas><div style="min-width:0"><h4 title="${esc(w.name)}">${esc(w.name)}</h4><div class="muted" style="font-size:12.5px;margin:-2px 0 6px">${par ? `⑂ ${esc(forkLine(w))} · 원본 ${esc(par.name)}` : '원래 세계'}</div><div class="meta"><span>프리셋</span><b>${PRESETS[w.pid].name}</b><span>최신 기록</span><b>${w.state.day}일 차</b><span>생존 종 수</span><b>${m.richness ?? '—'}종</b><span>갈라진 세계</span><b>${kids}개</b><span>최근 편집</span><b>${new Date(w.edited).toLocaleDateString('ko-KR', { month: 'short', day: 'numeric' })}</b></div><div class="acts"><button class="btn sm primary" data-open="${w.id}">열기</button><button class="btn sm ghost" data-del="${w.id}">삭제</button></div></div></div>`;
   }).join('');
   $$('canvas[data-th]', L).forEach(c => drawMap && drawMap(c, byId(c.dataset.th).state));
   $$('[data-open]', L).forEach(b => b.onclick = () => { App.cur = b.dataset.open; App.viewDay = curW().state.day; App.labCam = null; location.hash = '#lab'; });
@@ -284,6 +334,7 @@ function confirmDelete(w) {
 // =================== LAB ===================
 const TOOL_NAMES = { species: '생물', env: '환경', events: '사건', world: '지표', multi: '내 세계', pick: '선택한 대상' };
 function enterLab() {
+  App.labVisited = true;
   if (!curW()) { if (!userWorlds().length) seedStarter(); else { App.cur = userWorlds()[0].id; App.viewDay = curW().state.day; } }
   const w = curW(); App.viewDay = clamp(App.viewDay, 0, w.state.day); App.picking = null;
   if (App.sel && App.sel.type === 'agent' && !stateAt(w, App.viewDay).agents.some(a => a.id === App.sel.id)) App.sel = null;
@@ -294,7 +345,7 @@ function enterLab() {
     s.setState(stateAt(w, App.viewDay));
     restoreLabCam(s, App.labCam);
     if (App.sel) s.select(App.sel);
-    s.onSelLost = (manual) => { if (!manual) toast('선택한 동물이 이 날짜에는 없어 전체 보기로 돌아왔어요.'); $$('#camSeg button').forEach(x => x.classList.toggle('on', x.dataset.cam === 'diorama')); };
+    s.onSelLost = () => { $$('#camSeg button').forEach(x => x.classList.toggle('on', x.dataset.cam === 'diorama')); };
     $$('#camSeg button').forEach(x => x.classList.toggle('on', x.dataset.cam === s.camMode));
   } else { App.mode2d = true; }
   set2D(App.mode2d);
@@ -321,7 +372,6 @@ function bindLabOnce() {
   $('#tFork').onclick = e => { e.stopPropagation(); showForkPop(); };
   $('#tLatest').onclick = () => { App.playing = false; setDay(curW().state.day); };
   $('#tCompare').onclick = e => { e.stopPropagation(); openCompare(); };
-  $('#tTree').onclick = () => { const p = $('#treePanel'); p.hidden = !p.hidden; if (!p.hidden) p.innerHTML = treeSVG(curW(), true); bindTree(p); };
   $('#tbSave').onclick = () => save(false);
   $$('#camSeg button').forEach(b => b.onclick = () => { const s = scenes.lab; if (!s) return; if ((b.dataset.cam === 'follow') && !(App.sel && App.sel.type === 'agent')) { toast('따라가기는 선택한 동물을 따라갑니다. 먼저 장면에서 동물을 누르세요.'); return; } s.setCamMode(b.dataset.cam); $$('#camSeg button').forEach(x => x.classList.toggle('on', x === b)); });
   $$('#viewSeg button').forEach(b => b.onclick = () => set2D(b.dataset.view === 'map'));
@@ -341,7 +391,8 @@ function bindLabOnce() {
   mp.addEventListener('pointermove', e => { if (!mdown || !App.mapTf) return; const dx = e.clientX - mdown.x, dy = e.clientY - mdown.y; if (Math.hypot(dx, dy) > 5) mdown.moved = true; if (!mdown.moved || mdown.v.size >= N) return; const k = mp.width / mp.getBoundingClientRect().width / App.mapTf.s; App.mapView = clampView({ ...mdown.v, x0: mdown.v.x0 - dx * k, y0: mdown.v.y0 - dy * k }); drawLabMap(); });
   mp.addEventListener('pointerup', e => { const d = mdown; mdown = null; if (!d || d.moved || !App.mapTf || !mapPick) return; const [px, py] = mapXY(e); onPick(mapPick(App.mapTf, stateAt(curW(), App.viewDay), px, py)); });
   mp.addEventListener('wheel', e => { e.preventDefault(); if (!App.mapTf) return; const [px, py] = mapXY(e); zoomMap(e.deltaY > 0 ? 1.18 : 1 / 1.18, px, py); }, { passive: false });
-  $$('#mapZoom button').forEach(b => b.onclick = () => { const z = b.dataset.z; if (z === 'fit') { App.mapView = null; drawLabMap(); return; } zoomMap(z === 'in' ? 1 / 1.4 : 1.4, mp.width / 2, mp.height / 2); });
+  $$('#mapZoom button').forEach(b => b.onclick = () => { const z = b.dataset.z; if (z === 'fit') { App.mapView = null; drawLabMap(); return; } const tf = App.mapTf, sa = App.sel && App.sel.type === 'agent' && tf ? stateAt(curW(), App.viewDay).agents.find(x => x.id === App.sel.id) : null; // 선택한 개체가 있으면 그 개체를 중심으로 확대해 화면 밖으로 밀려나지 않게
+    zoomMap(z === 'in' ? 1 / 1.4 : 1.4, sa ? tf.ox + sa.x * tf.s : mp.width / 2, sa ? tf.oy + sa.y * tf.s : mp.height / 2); });
   addEventListener('resize', () => { for (const k in scenes) scenes[k].resize(); if (route === 'lab' && App.mode2d) drawLabMap(); if (route === 'analysis') setAnDay(App.an.day); });
   document.addEventListener('click', e => { if (!e.target.closest('.forkpop, .cmppop, #tFork, #tCompare, #track')) hidePops(); });
   addEventListener('keydown', e => {
@@ -389,7 +440,7 @@ function onPick(hit) {
   else renderSide();
   if (App.mode2d) drawLabMap();
 }
-function togglePlay() { App.playing = !App.playing; App.acc = 0; updPlay(); }
+function togglePlay() { if (App.busy) return; App.playing = !App.playing; App.acc = 0; if (App.playing) App.forkNote = null; updPlay(); updView(); }
 function updPlay() {
   const b = $('#tPlay'); if (!b) return; b.textContent = App.playing ? '정지' : '재생'; b.setAttribute('aria-label', App.playing ? '정지' : '재생');
   const w = curW(); const tb = $('#tbPlay'); if (!tb) return;
@@ -398,7 +449,14 @@ function updPlay() {
 function step(d) { const w = curW(); if (d > 0 && App.viewDay >= w.state.day) { if (!advance(w)) return; w.edited = Date.now(); autosave(); } setDay(clamp(App.viewDay + d, 0, w.state.day)); }
 function setDay(d) {
   const w = curW(); d = clamp(Math.round(d), 0, w.state.day); App.viewDay = d; App.acc = 1;
-  const st = stateAt(w, d); scenes.lab && scenes.lab.setState(st); updView(); renderSideLight();
+  const st = stateAt(w, d); checkSel(st); scenes.lab && scenes.lab.setState(st); updView(); renderSideLight();
+}
+// 날짜가 바뀌어도 같은 개체가 있으면 계속 따라가고, 없으면 선택을 풀고 알린다
+function checkSel(st) {
+  if (!App.sel || App.sel.type !== 'agent' || st.agents.some(a => a.id === App.sel.id)) return;
+  App.sel = null; scenes.lab && scenes.lab.select(null);
+  if (App.tool === 'pick') setPanel(false); else renderSide();
+  toast('이 날짜에는 선택한 개체를 볼 수 없어요. 선택을 해제했어요.');
 }
 function labLoop(dt, t) {
   const w = curW(); if (!w) return; const s = scenes.lab;
@@ -411,8 +469,8 @@ function labLoop(dt, t) {
       else if (App.viewDay < w.state.day) App.viewDay++;
       else if (App.viewDay >= MAX_DAY || !advance(w)) { App.playing = false; updPlay(); toast(`기록 한도 ${MAX_DAY}일에 도달했습니다.`); }
       else { App.viewDay = w.state.day; w.edited = Date.now(); autosave(); }
-      const st = stateAt(w, App.viewDay); s && s.setState(st); updView(); renderSideLight();
-      if (App.tour && App.tour.step === 2) renderCoach();
+      const st = stateAt(w, App.viewDay); checkSel(st); s && s.setState(st); updView(); renderSideLight();
+      if (App.tour && App.tour.step === 2) coachProgress();
     }
   }
   if (s && !App.mode2d) s.frame(App.playing && !RM ? Math.min(1, App.acc) : 1, t);
@@ -423,15 +481,22 @@ function updView() {
   const wx = st.w; $('#sWx').innerHTML = `<span>${fmt(wx.T)} °C</span><span style="color:var(--water)">${fmt(wx.P)} mm</span><span>☼ ${fmt(wx.sun)} h</span>`;
   const past = App.viewDay < w.state.day;
   $('#sRO').innerHTML = App.picking ? `<span class="pickhint">지도에서 위치를 누르세요 · Esc 취소</span>` : '';
-  $('#tlDay').textContent = `${App.viewDay}일 차`; $('#tlDate').textContent = dateLabel(App.viewDay);
-  const touring = App.tour && App.tour.step <= 3; // 1분 실험 중에는 '지난 날짜' 안내를 숨긴다
+  const touring = App.tour && App.tour.step <= 3; // 1분 실험 중에는 '지난 날짜' 안내를 숨기고 코치 카드의 버튼이 주 행동
+  $('#tlDay').textContent = past && !touring ? `${App.viewDay}일 차 보는 중` : `${App.viewDay}일 차`; $('#tlDate').textContent = dateLabel(App.viewDay) + (past || touring ? '' : ' · 최신');
   $('#tlPast').hidden = !past || touring; $('#tlRecDay').textContent = w.state.day;
-  $('#tFork').classList.toggle('hot', past && !touring);
+  const pb = $('#pastBanner'); pb.hidden = !past || touring || App.playing;
+  if (!pb.hidden) pb.textContent = `${App.viewDay}일 차의 ${NOUN[w.pid]}을 보고 있어요. 이날부터 조건을 바꾸려면 새 세계를 만들어 주세요.`.replace('숲을', '숲을').replace('습지을', '습지를').replace('호수을', '호수를');
+  // 상태별 주 행동 하나: 지난 날짜 → 새 세계 · 비교 상대 있음 → 두 세계 비교 · 그 외 → 재생
+  const tgt = compareTarget(w), ready = !!tgt && w.state.day > tgt[1].forkDay;
+  const main = touring ? null : past ? 'fork' : ready ? 'compare' : 'play';
+  $('#tPlay').classList.toggle('main', main === 'play'); $('#tFork').classList.toggle('main', main === 'fork'); $('#tCompare').classList.toggle('main', main === 'compare');
+  $('#tFork').textContent = past ? '이날에서 새 세계 만들기' : '새 세계 만들기';
+  renderForkNote(w);
   $('#tDay').value = App.viewDay; $('#tDay').max = w.state.day;
   $('#tRec').textContent = `기록 ${w.state.day}일 · 스냅샷 ${w.snaps.size}개`;
   const tr = $('#track'); tr.setAttribute('aria-valuenow', App.viewDay); tr.setAttribute('aria-valuetext', `${App.viewDay}일 차, ${dateLabel(App.viewDay)}`);
   $('#trHead').style.left = (App.viewDay / MAX_DAY * 100) + '%'; $('#trRec').style.width = (w.state.day / MAX_DAY * 100) + '%';
-  const tgt = compareTarget(w); const cb = $('#tCompare'); cb.classList.toggle('ready', !!tgt); cb.title = tgt ? `${tgt[0].name} ↔ ${tgt[1].name}` : '비교할 세계가 아직 없어요';
+  const cb = $('#tCompare'); cb.title = tgt ? `${tgt[0].name} ↔ ${tgt[1].name}` : '비교할 세계가 아직 없어요';
   updPlay();
   if (App.mode2d) drawLabMap();
   syncUrl();
@@ -439,7 +504,17 @@ function updView() {
 function renderTop() {
   const w = curW(), P = PRESETS[w.pid]; $('#tbName').textContent = w.name;
   const par = w.parentId && byId(w.parentId);
-  $('#tbInfo').innerHTML = (w.demo ? '<span class="chip ev">1분 실험 · 저장되지 않음</span>' : '') + `<span class="chip hide-m">${P.name}</span>` + (par ? `<span class="chip ev" title="원본 ${esc(par.name)}, ${w.forkDay}일 차에서 분기">⑂ ${w.forkDay}일 차 분기 · ${esc(par.name)}</span>` : '<span class="chip hide-m">원래 세계</span>');
+  $('#mWorld').innerHTML = `<b>${esc(w.name)}</b>${par ? `<br><span>⑂ ${esc(forkLine(w))}</span>` : ''}`;
+  $('#tbInfo').innerHTML = (w.demo ? '<span class="chip ev">1분 실험 · 저장되지 않음</span>' : '') + (par ? `<span class="chip ev" title="원본 ${esc(par.name)}에서 갈라진 세계">⑂ ${esc(forkLine(w))}</span><span class="chip hide-m">원본 · ${esc(par.name)}</span>` : `<span class="chip hide-m">${P.name} · 원래 세계</span>`);
+}
+// 새 세계를 막 만든 직후: 지금 선택된 세계와 바뀐 조건을 장면 위에 분명히
+function renderForkNote(w) {
+  const el = $('#forkNote'), n = App.forkNote; if (!el) return;
+  if (!n || n.id !== w.id || App.playing) { el.hidden = true; return; }
+  const par = byId(w.parentId);
+  el.hidden = false;
+  el.innerHTML = `<span><b>새 세계 ‘${esc(w.name)}’을(를) 선택했어요</b><br>${esc(forkLine(w, { ba: true }))}${par ? ` · 원래 세계 ‘${esc(par.name)}’은(는) 그대로예요` : ''}</span><button class="btn sm ghost x" aria-label="안내 닫기">닫기</button>`;
+  $('.x', el).onclick = () => { App.forkNote = null; el.hidden = true; };
 }
 function renderTimeline() {
   const w = curW();
@@ -508,7 +583,7 @@ function tourStep(n) {
 }
 function tourCompare() {
   const pr = demoPair(); if (!pr) { startTour(); return; }
-  App.an.a = pr[0].id; App.an.b = pr[1].id; App.an.day = DEMO_OBS; App.an.focus = 'water'; App.an.map = App.mode2d; App.an.metrics = null; App.an.seedRuns = null;
+  App.an.a = pr[0].id; App.an.b = pr[1].id; App.an.day = DEMO_OBS; App.an.focus = 'water'; App.an.metrics = null; App.an.seedRuns = null;
   if (App.tour) App.tour.step = 4;
   location.hash = '#analysis';
 }
@@ -517,9 +592,9 @@ function renderCoach() {
   if (!t || route !== 'lab') { el.hidden = true; el.innerHTML = ''; return; }
   el.hidden = false; const w = curW();
   let h = '';
-  if (t.step === 1) h = `<div class="ck">1분 실험 · 1/3 · 시작</div><h3>${DEMO_FORK}일 차 숲 · ${dateLabel(DEMO_FORK)}</h3><p>윤곽선이 깜빡인 곳이 계곡 웅덩이와 계류의 <b>물가</b>예요.<br><b>이날부터 비를 줄이면 물가는 어떻게 달라질까요?</b></p><div class="acts"><button class="btn primary" data-tour="fork">비 40% 줄이기</button><button class="btn ghost sm" data-tour="flash">물가 다시 보기</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`;
-  if (t.step === 2) { const d = App.viewDay, going = w.demo === 'B'; h = `<div class="ck">1분 실험 · 2/3 · 분기</div><h3>${DEMO_FORK}일 차에서 ‘비를 줄인 세계’가 생겼어요</h3><p>원래 숲은 그대로 두고, 새 세계에서만 <b>${DEMO_FORK + 1}일 차부터 비가 기준의 60%</b>만 내려요.</p><div class="prog" role="progressbar" aria-valuemin="${DEMO_FORK}" aria-valuemax="${DEMO_OBS}" aria-valuenow="${d}"><i style="width:${going ? (d - DEMO_FORK) / (DEMO_OBS - DEMO_FORK) * 100 : 0}%"></i></div><p class="muted" style="font-size:12.5px;margin:6px 0 0">${going ? `두 세계를 ${DEMO_OBS}일 차까지 진행하는 중 · ${d}일 차` : '가지가 자라는 중…'}</p><div class="acts"><button class="btn sm" data-tour="skip">${DEMO_OBS}일 차로 건너뛰기</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`; }
-  if (t.step === 3) h = `<div class="ck">1분 실험 · 3/3 · 비교</div><h3>두 세계 모두 ${DEMO_OBS}일 차에 도착했어요</h3><p>같은 날짜, 같은 각도에서 어느 물가부터 바닥이 드러났는지 확인해 보세요.</p><div class="acts"><button class="btn primary" data-tour="compare">두 세계 비교</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`;
+  if (t.step === 1) h = `<div class="ck">1분 실험 · 1/3 · 시작</div><h3>${DEMO_FORK}일 차 숲 · ${dateLabel(DEMO_FORK)}</h3><p>‘기준 숲 A’의 ${DEMO_FORK}일 차예요. 윤곽선이 깜빡인 곳이 계곡 웅덩이와 계류의 <b>물가</b>예요.<br><b>이날부터 비를 줄이면 물가는 어떻게 달라질까요?</b></p><div class="acts"><button class="btn primary" data-tour="fork">비 40% 줄이기</button><button class="btn ghost sm" data-tour="flash">물가 다시 보기</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`;
+  if (t.step === 2) { const d = App.viewDay, going = w.demo === 'B'; h = `<div class="ck">1분 실험 · 2/3 · 분기</div><h3>${DEMO_FORK}일 차에서 ‘비를 줄인 숲 B’가 생겼어요</h3><p>‘기준 숲 A’는 그대로 두고, B에서만 <b>${DEMO_FORK + 1}일 차부터 강수량 100% → 60%</b>로 내려요.</p><div class="prog" role="progressbar" aria-valuemin="${DEMO_FORK}" aria-valuemax="${DEMO_OBS}" aria-valuenow="${d}"><i style="width:${going ? (d - DEMO_FORK) / (DEMO_OBS - DEMO_FORK) * 100 : 0}%"></i></div><p class="muted" id="coachSt" style="font-size:12.5px;margin:6px 0 0">${going ? `두 세계를 ${DEMO_OBS}일 차까지 진행하는 중 · ${d}일 차` : '가지가 자라는 중…'}</p><div class="acts"><button class="btn sm" data-tour="skip">${DEMO_OBS}일 차로 건너뛰기</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`; }
+  if (t.step === 3) h = `<div class="ck">1분 실험 · 3/3 · 비교</div><h3>A와 B 모두 ${DEMO_OBS}일 차에 도착했어요</h3><p>같은 날짜, 같은 각도에서 어느 물가부터 바닥이 드러났는지 확인해 보세요.</p><div class="acts"><button class="btn primary" data-tour="compare">두 세계 비교</button><button class="btn ghost sm" data-tour="exit">나가기</button></div>`;
   el.innerHTML = h;
   $$('[data-tour]', el).forEach(b => b.onclick = () => {
     const a = b.dataset.tour;
@@ -531,6 +606,13 @@ function renderCoach() {
   });
   const f = $('.btn.primary', el); if (f && el.dataset.step !== String(t.step)) f.focus({ preventScroll: true });
   el.dataset.step = t.step;
+}
+// 재생 중에는 코치 카드 전체를 다시 그리지 않고 진행 막대만 고친다 (버튼 포커스 유지)
+function coachProgress() {
+  const el = $('#coach'), t = App.tour, w = curW(); if (!t || el.dataset.step !== '2' || !$('#coachSt', el)) { renderCoach(); return; }
+  const d = App.viewDay, going = w.demo === 'B', pr = $('.prog', el);
+  pr.setAttribute('aria-valuenow', d); $('i', pr).style.width = (going ? (d - DEMO_FORK) / (DEMO_OBS - DEMO_FORK) * 100 : 0) + '%';
+  $('#coachSt', el).textContent = going ? `두 세계를 ${DEMO_OBS}일 차까지 진행하는 중 · ${d}일 차` : '가지가 자라는 중…';
 }
 
 // ---------- side panels ----------
@@ -551,6 +633,8 @@ function renderSide() {
 function renderSideLight() {
   if (!App.panelOpen) return;
   // 재생 중엔 가벼운 갱신: 선택 카드와 world 타일만
+  const side = $('#side'), ae = document.activeElement;
+  if (ae && side.contains(ae) && ae.matches('button,input,select,summary,textarea')) return; // 누른 버튼·입력칸의 포커스를 매 틱 빼앗지 않는다
   if (App.tool === 'world' || App.sel) { const y = $('#side').scrollTop; renderSide(); $('#side').scrollTop = y; }
   else if (App.tool === 'events' || App.tool === 'env') { const y = $('#side').scrollTop; const f = document.activeElement && document.activeElement.id; if (!f || !$('#side').contains(document.activeElement)) { renderSide(); $('#side').scrollTop = y; } }
 }
@@ -629,6 +713,7 @@ function changeDesc(pid, k, val) {
 const unitOf = V => V.unit.replace(' 기본값', '').replace(' 강도', '');
 const BASIC_VARS = ['tAnn', 'precip', 'sun'];
 function envPanel(w, st) {
+  // 읽는 순서: 현재 적용값 → 바꿀 값 → 적용일. 적용 상태는 저장된 입력 기록에서 계산한다
   const P = PRESETS[w.pid], past = App.viewDay < w.state.day, applyDay = App.viewDay + 1;
   const row = k => {
     const V = VARS[k]; const cur = st.p[k];
@@ -637,21 +722,23 @@ function envPanel(w, st) {
     const val = pend != null ? pend : cv;
     const curDesc = cur == null ? '' : changeDesc(w.pid, k, cur);
     return `<div class="var"><div class="h"><b>${V.name}</b><span class="no">${unitOf(V)}</span></div>
-    <div class="ctl"><input type="range" min="${V.min}" max="${V.max}" step="${V.step}" value="${val}" data-vr="${k}" aria-label="${V.name} (${unitOf(V)})"><span class="numu"><input type="number" min="${V.min}" max="${V.max}" step="${V.step}" value="${(+val).toFixed(V.step < 1 ? (V.step < 0.1 ? 2 : 1) : 0)}" data-vn="${k}" aria-label="${V.name} 값"><small>${unitOf(V)}</small></span></div>
-    <div class="cur"><span>지금 ${isTw && cur == null ? '자동(기온 추종) ' + fmt(cv) : fmt(cv, V.step < 1 ? 2 : 0)} ${unitOf(V)}${curDesc && curDesc !== '기준값' ? ' · ' + curDesc : ''}</span></div>
-    ${pend != null ? `<div class="pend">→ <b>${fmt(pend, V.step < 1 ? 2 : 0)} ${unitOf(V)}</b> · ${changeDesc(w.pid, k, pend)} · <span class="mono">${applyDay}일 차부터 적용</span></div>` : ''}
+    <div class="cur"><span>현재 적용값 <b class="mono">${isTw && cur == null ? '자동(기온 추종) ' + fmt(cv) + ' ' + unitOf(V) : fmtVal(k, cv)}</b>${curDesc && curDesc !== '기준값' ? ' · ' + curDesc : ' · 기준값'}</span></div>
+    <div class="ctl"><input type="range" min="${V.min}" max="${V.max}" step="${V.step}" value="${val}" data-vr="${k}" aria-label="${V.name} 바꿀 값 (${unitOf(V)})" ${past || w.demo ? 'disabled' : ''}><span class="numu"><input type="number" min="${V.min}" max="${V.max}" step="${V.step}" value="${(+val).toFixed(V.step < 1 ? (V.step < 0.1 ? 2 : 1) : 0)}" data-vn="${k}" aria-label="${V.name} 바꿀 값" ${past || w.demo ? 'disabled' : ''}><small>${unitOf(V)}</small></span></div>
+    ${pend != null ? `<div class="pend">바꿀 값 ${fmtVal(k, cv)} → <b>${fmtVal(k, pend)}</b> · <span class="mono">${applyDay}일 차부터 적용</span></div>` : ''}
     <div class="muted" style="font-size:12.5px">${V.hint}</div></div>`;
   };
   const basic = P.vars.filter(k => BASIC_VARS.includes(k)), adv = P.vars.filter(k => !BASIC_VARS.includes(k));
   const advOpen = App.envDraft && adv.some(k => App.envDraft[k] !== undefined);
   const nPend = App.envDraft ? Object.keys(App.envDraft).length : 0;
   const hist = w.inputs.filter(i => i.kind === 'env');
-  return `<div class="sec"><div class="eyebrow">환경 조건</div><h2>비·기온·햇빛 바꾸기</h2>
-  ${past ? `<div class="notice">이날부터 실험하려면 새 세계를 만들어 주세요. 지금은 ${App.viewDay}일 차(지난 날짜)를 보고 있어요. <span style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm event" data-forkhere>이날에서 새 세계 만들기</button><button class="btn sm ghost" data-latest>최신 상태로</button></span></div>` : `<p class="muted" style="margin:2px 0 4px;font-size:13px">값을 바꾸고 적용하면 <b class="mono">${applyDay}일 차</b>부터 반영돼요.</p>`}
+  const active = {}; for (const i of hist) if (i.day + 1 <= App.viewDay) active[i.key] = i; // 이날 실제로 적용 중인 입력
+  const status = i => i.day + 1 > App.viewDay ? '적용 예정' : active[i.key] === i ? '적용 중' : '이후 값으로 바뀜';
+  return `<div class="sec"><div class="eyebrow">환경 조건 · ${esc(w.name)}</div><h2>비·기온·햇빛 바꾸기</h2>
+  ${past ? `<div class="notice">${App.viewDay}일 차의 ${NOUN[w.pid]}${josa(NOUN[w.pid], '을', '를')} 보고 있어요. 이날부터 조건을 바꾸려면 새 세계를 만들어 주세요. <span style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="btn sm primary" data-forkhere>이날에서 새 세계 만들기</button><button class="btn sm ghost" data-latest>최신 상태로</button></span></div>` : `<p class="muted" style="margin:2px 0 4px;font-size:13px">지금은 최신 기록 <b class="mono">${App.viewDay}일 차</b>예요. 값을 바꾸고 적용하면 <b class="mono">${applyDay}일 차</b>부터 반영돼요.</p>`}
   ${basic.map(row).join('')}
   ${adv.length ? `<details class="adv" ${advOpen ? 'open' : ''}><summary>상세 설정 · ${adv.length}개</summary>${adv.map(row).join('')}</details>` : ''}</div>
-  ${hist.length ? `<div class="sec"><h3>변경 기록</h3><div class="sched">${hist.map(i => `<div class="it"><span>${esc(inputLabel(i))}</span><span class="mono muted">${i.day + 1}일~</span>${i.inherited ? '<small>원래 세계에서 이어받음</small>' : ''}</div>`).join('')}</div></div>` : ''}
-  <div class="applybar"><span>${nPend ? `변경 ${nPend}개 대기` : '바꾼 값 없음'}</span><span style="display:flex;gap:6px"><button class="btn sm ghost" data-envreset ${nPend ? '' : 'disabled'}>되돌리기</button><button class="btn sm primary" data-envapply ${nPend && !w.demo ? '' : 'disabled'}>${past ? '새 세계로 적용' : '적용'}</button></span></div>`;
+  ${hist.length ? `<div class="sec"><h3>변경 기록 · ${App.viewDay}일 차 기준</h3><div class="sched">${hist.map(i => { const c = condOf(w, i), stt = status(i); return `<div class="it"><span>${esc(c.ba)}</span><span class="chip ${stt === '적용 중' ? 'on' : ''}" style="height:22px">${stt === '적용 중' ? '● ' : stt === '적용 예정' ? '○ ' : '– '}${stt}</span><span class="mono muted">${c.apply}일 차부터</span>${i.inherited ? '<small>원래 세계에서 이어받음</small>' : ''}</div>`; }).join('')}</div></div>` : ''}
+  ${past || w.demo ? '' : `<div class="applybar"><span>${nPend ? `변경 ${nPend}개 · ${applyDay}일 차부터 적용` : '바꾼 값 없음'}</span><span style="display:flex;gap:6px"><button class="btn sm ghost" data-envreset ${nPend ? '' : 'disabled'}>되돌리기</button><button class="btn sm primary" data-envapply ${nPend ? '' : 'disabled'}>적용</button></span></div>`}`;
 }
 function eventsPanel(w, st) {
   const P = PRESETS[w.pid];
@@ -669,7 +756,7 @@ function eventsPanel(w, st) {
   }[f] || '');
   const evs = w.inputs.filter(i => i.kind === 'event');
   const status = i => App.viewDay < i.start ? '예약됨' : App.viewDay < i.start + i.dur ? '진행 중' : '종료';
-  return `<div class="sec"><div class="eyebrow">사건</div><h2>사건 예약</h2>${App.viewDay < w.state.day ? '<div class="notice" style="margin-bottom:10px">이날부터 실험하려면 새 세계를 만들어 주세요. 예약하면 이 날짜에서 갈라진 새 세계에 들어가요.</div>' : ''}<p class="muted" style="margin:2px 0 10px;font-size:13px">시점·기간·강도를 정해 충격이나 개입을 예약합니다. 실행되면 타임라인에 마커가 남습니다.</p>
+  return `<div class="sec"><div class="eyebrow">사건</div><h2>사건 예약</h2>${App.viewDay < w.state.day ? `<div class="notice" style="margin-bottom:10px">${App.viewDay}일 차의 ${NOUN[w.pid]}${josa(NOUN[w.pid], '을', '를')} 보고 있어요. 이날부터 조건을 바꾸려면 새 세계를 만들어 주세요. 예약하면 이 날짜에서 갈라진 새 세계에 들어가요.</div>` : ''}<p class="muted" style="margin:2px 0 10px;font-size:13px">시점·기간·강도를 정해 충격이나 개입을 예약합니다. 실행되면 타임라인에 마커가 남습니다.</p>
   <div class="evlist">${P.events.map(k => `<button data-ev="${k}" class="${k === t ? 'on' : ''}"><span>${EVENTS[k].name}</span><small>#${String(EVENTS[k].no).padStart(2, '0')} ${EVENTS[k].cat}</small></button>`).join('')}</div>
   <p style="font-size:13px;margin:12px 0 0">${E.desc}</p>
   <div class="form"><label>시작일<div><input type="number" min="${App.viewDay + 1}" max="${MAX_DAY}" value="${d.start}" data-ef="start"> 일 차 <span class="muted">(${dateLabel(d.start)})</span></div></label>${E.fields.map(F).join('')}
@@ -680,7 +767,7 @@ function eventsPanel(w, st) {
 function multiPanel(w) {
   const root = rootOf(w), fam = App.worlds.filter(x => rootOf(x) === root);
   return `<div class="sec"><div class="eyebrow">내 세계</div><h2>분기 트리</h2><p style="margin:2px 0 6px;font-size:13px">새 세계를 만들어도 원래 세계는 그대로 남아 있어요.</p><p class="muted" style="margin:2px 0 8px;font-size:13px">가로축은 날짜입니다. 노드를 누르면 그 세계로 이동합니다.</p><div class="tree">${treeSVG(w, false)}</div></div>
-  <div class="sec"><h3>세계 목록 · ${fam.length}개</h3><div class="wl">${fam.map(x => { const p = x.parentId && byId(x.parentId); return `<div class="w ${x.id === w.id ? 'cur' : ''}"><span style="width:10px;height:10px;border-radius:50%;background:${x.parentId ? 'var(--b)' : 'var(--a)'}"></span><div style="min-width:0"><div class="n">${esc(x.name)}</div><small>${p ? `${x.forkDay}일 차 분기 · ${esc(x.changed)}` : '원래 세계'} · 기록 ${x.state.day}일</small></div><div style="display:flex;gap:4px">${x.id !== w.id ? `<button class="btn sm" data-goto="${x.id}">열기</button>` : '<span class="chip on">현재</span>'}${p ? `<button class="btn sm ghost" data-cmp="${x.id}" title="원본과 비교">비교</button>` : ''}</div></div>`; }).join('')}</div>
+  <div class="sec"><h3>세계 목록 · ${fam.length}개</h3><div class="wl">${fam.map(x => { const p = x.parentId && byId(x.parentId); return `<div class="w ${x.id === w.id ? 'cur' : ''}"><span style="width:10px;height:10px;border-radius:50%;background:${x.parentId ? 'var(--b)' : 'var(--a)'}"></span><div style="min-width:0"><div class="n">${esc(x.name)}</div><small>${p ? `⑂ ${esc(forkLine(x))} · 원본 ${esc(p.name)}` : '원래 세계'} · 최신 기록 ${x.state.day}일 차</small></div><div style="display:flex;gap:4px">${x.id !== w.id ? `<button class="btn sm" data-goto="${x.id}">열기</button>` : '<span class="chip on">현재</span>'}${p ? `<button class="btn sm ghost" data-cmp="${x.id}" title="원본과 비교">비교</button>` : ''}</div></div>`; }).join('')}</div>
   <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><input type="text" id="rename" value="${esc(w.name)}" aria-label="현재 세계 이름" style="flex:1;min-width:0"><button class="btn sm" data-rename>이름 변경</button></div>
   <div style="display:flex;gap:6px;margin-top:8px"><button class="btn sm ghost" data-delw>현재 세계 삭제</button></div></div>`;
 }
@@ -736,7 +823,7 @@ function bindSide(el, w) {
     if (w.demo) return;
     if (App.viewDay < w.state.day) { const [k, v] = ent[0]; openFork({ kind: 'env', key: k, value: v }); return; }
     for (const [k, v] of ent) commitInput({ kind: 'env', key: k, value: v }, null, true);
-    toast(`${ent.map(([k, v]) => `${VARS[k].name} ${changeDesc(w.pid, k, v)}`).join(', ')} · ${App.viewDay + 1}일 차부터 반영돼요.`);
+    toast(`${w.inputs.slice(-ent.length).map(i => condOf(w, i).ba).join(', ')} · ${App.viewDay + 1}일 차부터 반영돼요.`);
     App.envDraft = null; renderSide(); renderTimeline();
   };
   // events
@@ -753,14 +840,14 @@ function bindSide(el, w) {
   };
   // multiverse
   bindTree(el);
-  $$('[data-cmp]', el).forEach(b => b.onclick = () => { const x = byId(b.dataset.cmp); App.an.a = x.parentId; App.an.b = x.id; App.an.focus = null; App.an.metrics = null; App.an.day = Math.min(App.viewDay, x.state.day); location.hash = '#analysis'; });
+  $$('[data-cmp]', el).forEach(b => b.onclick = () => { const x = byId(b.dataset.cmp); App.an.a = x.parentId; App.an.b = x.id; App.an.focus = null; App.an.metrics = null; App.an.day = x.state.day > x.forkDay ? Math.min(App.viewDay > x.forkDay ? App.viewDay : x.state.day, x.state.day) : x.forkDay; location.hash = '#analysis'; });
   const rn = $('[data-rename]', el); if (rn) rn.onclick = () => { const v = $('#rename', el).value.trim(); if (v) { w.name = v; w.edited = Date.now(); renderTop(); renderSide(); autosave(); toast('이름을 바꿨습니다.'); } };
   const dw = $('[data-delw]', el); if (dw) dw.onclick = () => confirmDelete(w);
 }
 function commitInput(inp, msg, quiet) {
   const w = curW(); if (w.demo) { toast('1분 실험의 예시 세계에서는 조건을 바꿀 수 없어요.'); return; } inp.id = nid('i'); inp.day = App.viewDay; inp.created = App.viewDay; inp.own = true;
   w.inputs.push(inp); w._view = null; w.edited = Date.now();
-  w.log.push({ day: App.viewDay, text: '입력: ' + inputLabel(inp), kind: 'inp' });
+  { const c = condOf(w, inp); w.log.push({ day: App.viewDay, text: `입력: ${c.ba} · ${c.apply}일 차부터 적용`, kind: 'inp' }); }
   autosave(); renderTimeline(); if (!quiet) { toast(msg + ' · 다음 틱부터 반영됩니다.'); renderSide(); }
 }
 
@@ -774,9 +861,9 @@ function openFork(preset) {
   const vk = preset && preset.kind === 'env' ? preset.key : 'precip';
   const vv = preset && preset.kind === 'env' ? preset.value : (VARS[vk] ? stateAt(w, d).p[vk] : 100);
   modal(`<h2>이날에서 새 세계 만들기</h2><p class="muted" style="margin:0 0 12px">${d}일 차 숲의 전체 상태와 그때까지의 조건을 이어받은 새 세계를 만들어요. 원래 세계는 바뀌지 않아요.</p>
-  <dl class="kv" style="margin-bottom:12px"><dt>원본 세계</dt><dd style="font-family:var(--f-body)">${esc(w.name)}</dd><dt>분기일</dt><dd>${d}일 · ${dateLabel(d)}</dd><dt>이어받는 입력</dt><dd>${w.inputs.filter(i => (i.created ?? i.day) <= d).length}개</dd></dl>
+  <dl class="kv" style="margin-bottom:12px"><dt>원본 세계</dt><dd style="font-family:var(--f-body)">${esc(w.name)}</dd><dt>분기일</dt><dd>${d}일 차 · ${dateLabel(d)}</dd><dt>조건 적용</dt><dd>${d + 1}일 차부터</dd><dt>이어받는 입력</dt><dd>${w.inputs.filter(i => (i.created ?? i.day) <= d).length}개</dd></dl>
   <div class="form" style="margin-top:0">
-    <label>세계 이름<div><input type="text" id="fName" value="${esc('B · ' + (preset ? (preset.kind === 'env' ? VARS[preset.key].name + ' 변경' : EVENTS[preset.type].name) : '강수 −40%'))}" style="width:100%"></div></label>
+    <label>세계 이름<div><input type="text" id="fName" value="${esc(`조건을 바꾼 ${NOUN[w.pid]} ${nextLetter(w)}`)}" style="width:100%"></div></label>
     <label>변경할 조건<div><select id="fKind"><option value="env" ${kind === 'env' ? 'selected' : ''}>환경 변수</option><option value="event" ${kind === 'event' ? 'selected' : ''}>사건</option><option value="none">조건 그대로 (시드만)</option></select></div></label>
     <div id="fBody"></div>
     <label>시드<div><select id="fSeed"><option value="same">원본과 같은 시드 (기본 실험)</option><option value="new">새 시드 (반복 실험)</option></select></div></label>
@@ -790,26 +877,26 @@ function openFork(preset) {
       if (k === 'env') body.innerHTML = `<label>변수<div><select id="fVar">${P.vars.map(x => `<option value="${x}" ${x === vk ? 'selected' : ''}>#${VARS[x].no} ${VARS[x].name} (${VARS[x].unit})</option>`).join('')}</select></div></label><label>새 값<div><input type="number" id="fVal" value="${vv ?? ''}" step="any"> <span class="muted" id="fCur"></span></div></label>`;
       else if (k === 'event') body.innerHTML = evInp ? `<label>사건<div>${esc(inputLabel(evInp))}</div></label>` : `<label>사건<div><select id="fEv">${P.events.map(x => `<option value="${x}">${EVENTS[x].name}</option>`).join('')}</select></div></label><p class="muted" style="font-size:12.5px;margin:0">기본값으로 분기일 다음 날 시작합니다. 세부 값은 Events 패널에서 조절할 수 있습니다.</p>`;
       else body.innerHTML = '';
-      const fv = $('#fVar', root); if (fv) { const upd = () => { const st = stateAt(w, d); const k2 = fv.value; $('#fCur', root).textContent = `현재 ${st.p[k2] == null ? '자동' : fmt(st.p[k2], 2)} ${VARS[k2].unit}`; }; fv.onchange = () => { $('#fVal', root).value = stateAt(w, d).p[fv.value] ?? ''; upd(); }; upd(); }
+      const fv = $('#fVar', root); if (fv) { const upd = () => { const st = stateAt(w, d); const k2 = fv.value; $('#fCur', root).textContent = `현재 적용값 ${fmtVal(k2, st.p[k2])}`; }; fv.onchange = () => { $('#fVal', root).value = stateAt(w, d).p[fv.value] ?? ''; upd(); }; upd(); }
     };
     $('#fKind', root).onchange = draw; draw();
-    $('#fGo', root).onclick = () => {
+    $('#fGo', root).onclick = e => {
+      if (e.currentTarget.disabled) return; e.currentTarget.disabled = true; // 두 번 눌러도 세계는 하나만
       const k = $('#fKind', root).value; let change = null;
       if (k === 'env') { const key = $('#fVar', root).value, V = VARS[key]; const raw = $('#fVal', root).value; const val = raw === '' && key === 'tw' ? null : clamp(+raw, V.min, V.max); change = { label: envLabel(w.pid, key, val), input: { kind: 'env', key, value: val } }; }
       if (k === 'event') { const inp = evInp || (() => { const t = $('#fEv', root).value, E = EVENTS[t]; return { kind: 'event', type: t, start: d + 1, dur: E.dur, intensity: 0.8, rate: t === 'drought' ? 60 : 50, delta: 4, shift: 14, radius: 3, cx: 16, cy: 16, target: 'zacco' }; })(); inp.start = Math.max(inp.start, d + 1); change = { label: inputLabel(inp), input: inp }; }
       const nw = forkWorld(w, d, { name: $('#fName', root).value.trim() || '새 세계', change, newSeed: $('#fSeed', root).value === 'new' });
-      closeModal(); App.envDraft = null; App.cur = nw.id; App.viewDay = d; autosave();
-      teardownScenes(); enterLab(); toast(`${d}일 차에서 "${nw.name}"을(를) 만들었어요. 재생하면 두 세계가 따로 진행되고, ‘두 세계 비교’로 나란히 볼 수 있어요.`);
+      closeModal(); selectNewWorld(nw, d);
     };
   });
 }
 
 // ---------- 타임라인에서 바로 가지 만들기 ----------
 const envLabel = (pid, key, val) => { const V = VARS[key]; if (val == null) return `${V.name} 자동`; const d = changeDesc(pid, key, val); return `${V.name} ${fmt(val, V.step < 1 ? 2 : 0)}${unitOf(V) === '%' ? '%' : ' ' + unitOf(V)}${d && d !== '기준값' && !d.startsWith(V.name) ? ` (${d})` : ''}`; };
-const QUICK = {
-  forest: [['비 40% 줄이기', { kind: 'env', key: 'precip', value: 60 }], ['30일 가뭄 −70%', { kind: 'event', type: 'drought', rate: 70, dur: 30 }], ['폭염 +5 °C · 10일', { kind: 'event', type: 'heat', delta: 5, dur: 10 }], ['벌목 80% · 계곡', { kind: 'event', type: 'logging', rate: 80, radius: 4, cx: 17, cy: 14, dur: 1 }]],
-  wetland: [['상류 유량 40%', { kind: 'env', key: 'flow', value: 40 }], ['30일 가뭄 −70%', { kind: 'event', type: 'drought', rate: 70, dur: 30 }], ['하천 범람', { kind: 'event', type: 'flood', intensity: 0.8, dur: 4 }]],
-  lake: [['인 유입 250%', { kind: 'env', key: 'pload', value: 250 }], ['폭염 +5 °C · 14일', { kind: 'event', type: 'heat', delta: 5, dur: 14 }], ['피라미 어획 70%', { kind: 'event', type: 'fishing', target: 'zacco', rate: 70, dur: 1 }]],
+const QUICK = { // [버튼 이름, 입력, 새 세계 이름]
+  forest: [['비 40% 줄이기', { kind: 'env', key: 'precip', value: 60 }, '비를 줄인 숲'], ['30일 가뭄 −70%', { kind: 'event', type: 'drought', rate: 70, dur: 30 }, '가뭄을 겪은 숲'], ['폭염 +5 °C · 10일', { kind: 'event', type: 'heat', delta: 5, dur: 10 }, '폭염을 겪은 숲'], ['벌목 80% · 계곡', { kind: 'event', type: 'logging', rate: 80, radius: 4, cx: 17, cy: 14, dur: 1 }, '계곡을 벌목한 숲']],
+  wetland: [['상류 유량 40%', { kind: 'env', key: 'flow', value: 40 }, '유량을 줄인 습지'], ['30일 가뭄 −70%', { kind: 'event', type: 'drought', rate: 70, dur: 30 }, '가뭄을 겪은 습지'], ['하천 범람', { kind: 'event', type: 'flood', intensity: 0.8, dur: 4 }, '범람한 습지']],
+  lake: [['인 유입 250%', { kind: 'env', key: 'pload', value: 250 }, '인이 늘어난 호수'], ['폭염 +5 °C · 14일', { kind: 'event', type: 'heat', delta: 5, dur: 14 }, '폭염을 겪은 호수'], ['피라미 어획 70%', { kind: 'event', type: 'fishing', target: 'zacco', rate: 70, dur: 1 }, '피라미를 어획한 호수']],
 };
 function hidePops() { $$('.forkpop, .cmppop').forEach(p => p.remove()); }
 const hideForkPop = hidePops;
@@ -824,16 +911,17 @@ function showForkPop() {
   el.addEventListener('keydown', e => { if (e.key === 'Escape') { hidePops(); $('#tFork').focus(); } });
   $('button', el).focus({ preventScroll: true });
 }
-function quickFork(label, tmpl) {
-  const w = curW(), d = App.viewDay;
+function quickFork(label, tmpl, nm) {
+  const w = curW(), d = App.viewDay; if (App.busy) return; App.busy = true; setTimeout(() => App.busy = false, 600);
   const inp = tmpl.kind === 'event' ? { intensity: 0.8, rate: 50, delta: 4, shift: 14, radius: 3, cx: 16, cy: 16, target: 'zacco', ...tmpl, start: d + 1 } : { ...tmpl };
-  const horizon = Math.min(MAX_DAY, Math.max(w.state.day, d + 40));
-  simulateTo(w, horizon);
-  const nw = forkWorld(w, d, { name: label.replace(/^비 40% 줄이기$/, '비를 줄인 세계'), change: { label: inp.kind === 'env' ? envLabel(w.pid, inp.key, inp.value) : inputLabel(inp), input: inp } });
-  simulateTo(nw, horizon); autosave();
-  App.freshFork = nw.id; renderTimeline(); renderSide(); updView();
-  toast(`${d}일 차에서 "${nw.name}" 가지가 생겼어요. 같은 날짜·같은 각도로 두 세계를 비교합니다.`);
-  setTimeout(() => { if (route !== 'lab') return; App.an.a = w.id; App.an.b = nw.id; App.an.day = Math.min(horizon, d + 40); App.an.focus = null; App.an.metrics = null; App.an.seedRuns = null; location.hash = '#analysis'; }, RM ? 300 : 1400);
+  const nw = forkWorld(w, d, { name: `${nm || label} ${nextLetter(w)}`, change: { label: inp.kind === 'env' ? envLabel(w.pid, inp.key, inp.value) : inputLabel(inp), input: inp } });
+  selectNewWorld(nw, d);
+}
+// 분기 직후: 새 세계를 선택하고(원래 세계는 그대로) 무엇이 바뀌었는지 장면 위에 남긴다
+function selectNewWorld(nw, d) {
+  App.envDraft = null; App.cur = nw.id; App.viewDay = d; App.sel = null; App.freshFork = nw.id; App.forkNote = { id: nw.id }; App.playing = false;
+  autosave(); hidePops(); teardownScenes(); enterLab();
+  toast(`‘${nw.name}’을(를) 만들고 선택했어요 · ${forkLine(nw)}`);
 }
 // 비교 대상: 부모가 있으면 부모와, 없으면 가장 최근에 갈라진 세계와
 function compareTarget(w) {
@@ -856,6 +944,11 @@ function openCompare() {
     $('button', el).focus({ preventScroll: true });
     return;
   }
+  if (App.busy) return; App.busy = true; setTimeout(() => App.busy = false, 600);
+  // 현재 세계와 그 기준 세계를 현재 날짜에서 비교. 한쪽 기록이 짧으면 같은 조건 그대로 그날까지 이어서 계산한다
+  const want = Math.max(App.viewDay, t[1].forkDay + 1), ext = [];
+  for (const x of t) if (x.state.day < want && x.state.day < MAX_DAY) { simulateTo(x, Math.min(MAX_DAY, want)); ext.push(x); }
+  if (ext.length) { autosave(); App.anNote = `비교하려고 ${ext.map(x => `‘${x.name}’`).join(', ')}을(를) 같은 조건 그대로 ${want}일 차까지 이어서 계산했어요.`; }
   App.an.a = t[0].id; App.an.b = t[1].id; App.an.focus = null; App.an.metrics = null;
   App.an.day = App.viewDay > t[1].forkDay ? App.viewDay : Math.min(Math.min(t[0].state.day, t[1].state.day), t[1].forkDay + 40); App.an.seedRuns = null; location.hash = '#analysis';
 }
@@ -878,62 +971,65 @@ function enterAnalysis() {
   App.an.focus = App.an.focus && METRICS[App.an.focus] ? App.an.focus : focusMetric(A.pid, fork.inp);
   if (!App.an.metrics || !App.an.metrics.every(k => METRICS[k])) App.an.metrics = P.chain.map(c => c[0]).filter(k => METRICS[k] && k !== App.an.focus);
   const fam = App.worlds.filter(x => x.pid === A.pid && !!x.demo === !!A.demo);
-  const opt = sel => fam.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)} (${x.state.day}일)</option>`).join('');
-  $('#abar').innerHTML = `<span class="sel"><b style="background:var(--a)">A</b><select id="aSel" aria-label="기준 세계 A">${opt(A.id)}</select></span><span class="vs">와</span><span class="sel"><b style="background:var(--b)">B</b><select id="bSel" aria-label="실험 세계 B">${opt(B.id)}</select></span>
-   <span class="chip ev">${fork.day}일 차 분기 · ${dateLabel(fork.day)}</span><span style="flex:1"></span><div class="seg" role="group" aria-label="그래프 가로축"><button data-al="abs" class="${App.an.align === 'abs' ? 'on' : ''}">시뮬레이션 날짜</button><button data-al="since" class="${App.an.align === 'since' ? 'on' : ''}">분기 후 경과일</button></div>`;
-  $('#aSel').onchange = e => { App.an.a = e.target.value; App.an.seedRuns = null; App.an.focus = null; App.an.metrics = null; teardownScenes(); enterAnalysis(); };
-  $('#bSel').onchange = e => { App.an.b = e.target.value; App.an.seedRuns = null; App.an.focus = null; App.an.metrics = null; teardownScenes(); enterAnalysis(); };
-  $$('[data-al]').forEach(b => b.onclick = () => { App.an.align = b.dataset.al; drawCharts(); $$('[data-al]').forEach(x => x.classList.toggle('on', x === b)); });
+  const opt = sel => fam.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)} · 최신 ${x.state.day}일 차</option>`).join('');
+  $('#abar').innerHTML = `<span class="sel"><b style="background:var(--a)">A</b><select id="aSel" aria-label="기준 세계 A">${opt(A.id)}</select></span><span class="vs">↔</span><span class="sel"><b style="background:var(--b)">B</b><select id="bSel" aria-label="실험 세계 B">${opt(B.id)}</select></span><span style="flex:1"></span><span class="anstatus" id="anStatus" aria-live="polite"></span>`;
+  const reAn = () => { App.an.seedRuns = null; App.an.focus = null; App.an.metrics = null; $('#anStatus').textContent = '두 세계를 불러오는 중…'; setTimeout(() => { teardownScenes(); enterAnalysis(); }, 20); };
+  $('#aSel').onchange = e => { App.an.a = e.target.value; reAn(); };
+  $('#bSel').onchange = e => { App.an.b = e.target.value; reAn(); };
   const common = Math.min(A.state.day, B.state.day);
-  if (App.an.day <= fork.day && A.id !== B.id) App.an.day = Math.min(common, fork.day + 40);
-  App.an.day = clamp(App.an.day, 0, Math.max(A.state.day, B.state.day));
-  const ch = changeText(A, B, fork), Mf = METRICS[App.an.focus];
-  const tourbar = A.demo ? `<div class="tourbar"><div><div class="ck">1분 실험 · 비교</div><b>원래 숲(A)과 ‘비를 줄인 세계’(B)를 같은 날짜·같은 각도로 보고 있어요.</b></div><div class="acts"><button class="btn primary" id="tbMine">직접 조건 바꿔보기</button><button class="btn sm ghost" id="tbAgain">처음부터 다시</button></div></div>` : '';
+  if (App.an.day <= fork.day && A.id !== B.id && common > fork.day) App.an.day = Math.min(common, fork.day + 40);
+  const req0 = App.an.day; // 요청한 날짜(공통 범위 밖이면 setAnDay가 안내 후 맞춘다)
+  const conds = [...fork.own.map(i => condOf(B, i)), ...fork.onlyA.map(i => ({ ba: 'A만: ' + condOf(A, i).ba, apply: condOf(A, i).apply }))];
+  const condTxt = conds.length ? conds.map(c => `${c.apply}일 차부터 ${c.ba}`).join(' · ') : (fork.diffs.includes('시드 다름') ? '조건은 같고 우연(시드)만 다름' : '조건 차이 없음');
+  const mine = App.tour && App.tour.prev ? byId(App.tour.prev.cur) : null;
+  const tourbar = A.demo ? `<div class="tourbar"><div><div class="ck">1분 실험 · 비교</div><b>‘${esc(A.name)}’와 ‘${esc(B.name)}’를 같은 날짜·같은 각도로 보고 있어요.</b></div><div class="acts"><button class="btn primary" id="tbMine">${mine && !mine.demo ? `내 세계 ‘${esc(mine.name)}’에서 직접 조건 바꿔보기` : '내 세계에서 직접 조건 바꿔보기'}</button><button class="btn sm ghost" id="tbAgain">처음부터 다시</button></div></div>` : '';
   $('#abody').innerHTML = `${tourbar}
-  <div class="story" aria-label="비교 요약">
-    <div class="sbox"><div class="k"><span>1</span>무엇을 바꿨나</div><b class="big">${esc(ch.title)}</b><p>${esc(ch.sub)}</p></div>
-    <div class="sbox"><div class="k"><span>2</span>어디가 달라졌나</div><div id="stWhere"></div><div class="dlg"><span><i class="lg-ol"></i>A 원래 물가 경계</span><span><i class="lg-ex"></i>B 드러난 바닥</span><span><i class="lg-fl"></i>B에서만 잠김</span></div></div>
-    <div class="sbox"><div class="k"><span>3</span>얼마나 달라졌나</div><div id="stHow"></div></div>
-  </div>
+  <div class="anhead" aria-label="비교 요약"><span class="tagA">A</span><span class="w">${esc(A.name)}</span><span class="vs muted">↔</span><span class="tagB">B</span><span class="w">${esc(B.name)}</span><span class="c">· <b class="mono" id="anHeadDay"></b> 비교 · ${fork.day}일 차 분기 · ${esc(condTxt)}</span></div>
   <div class="anctl">
     <button class="btn sm" id="anPlay">재생</button>
-    <div class="anday"><span class="eyebrow">비교 날짜</span><b id="anDayL"></b></div>
-    <input type="range" id="anDay" min="0" max="${Math.max(A.state.day, B.state.day)}" value="${App.an.day}" aria-label="비교 날짜">
-    <div class="seg" id="anView" role="group" aria-label="보기 방식"><button data-v="3d">입체 보기</button><button data-v="map">지도 보기</button></div>
-    <label class="chip" style="cursor:pointer"><input type="checkbox" id="anDiff" ${App.an.diff !== false ? 'checked' : ''} style="margin:0"> 차이 표시</label>
+    <div class="anday"><span class="eyebrow">비교 날짜 · A와 B 같은 날</span><b id="anDayL"></b></div>
+    <input type="range" id="anDay" min="0" max="${common}" value="${Math.min(App.an.day, common)}" aria-label="비교 날짜">
+    <div class="seg" id="anView" role="group" aria-label="보기 방식"><button data-v="map">지도 보기</button><button data-v="3d">입체 보기</button></div>
+    <button class="btn sm tgl" id="anDiff" aria-pressed="${App.an.diff !== false}">차이 표시</button>
     ${A.pid === 'forest' ? `<label class="chip" style="cursor:pointer" title="두 장면과 지도를 같은 물가 영역·같은 각도로 맞춥니다"><input type="checkbox" id="anShore" ${App.an.shore !== false ? 'checked' : ''} style="margin:0"> 물가에 맞춤</label>` : ''}
   </div>
-  <div class="abtabs" role="tablist" aria-label="보는 세계"><button role="tab" data-tab="A" id="tabA" aria-controls="scA">A · 기준 세계</button><button role="tab" data-tab="B" id="tabB" aria-controls="scB">B · 실험 세계</button></div>
+  <div class="anrange notice" id="anRange" hidden></div>
+  <p class="ansay" id="anSay" aria-live="polite"></p>
+  <div class="abtabs" role="tablist" aria-label="보는 세계"><button role="tab" data-tab="A" id="tabA" aria-controls="scA">A · ${esc(A.name)}</button><button role="tab" data-tab="B" id="tabB" aria-controls="scB">B · ${esc(B.name)}</button></div>
   <div class="twin">
-    <div class="sc" id="scA" role="tabpanel" aria-labelledby="tabA"><canvas id="cvA" aria-label="세계 A 장면"></canvas><canvas id="mA" class="map" hidden aria-label="세계 A 지도"></canvas><div class="tags" id="tagsA"></div><div class="lab"><b style="color:var(--a)">A</b>${esc(A.name)} · <span class="mono" id="dA"></span></div><div class="sclg"><i class="lg-ol"></i>원래 물가 경계</div></div>
-    <div class="sc" id="scB" role="tabpanel" aria-labelledby="tabB"><canvas id="cvB" aria-label="세계 B 장면"></canvas><canvas id="mB" class="map" hidden aria-label="세계 B 지도"></canvas><div class="tags" id="tagsB"></div><div class="lab"><b style="color:var(--b)">B</b>${esc(B.name)} · <span class="mono" id="dB"></span></div><div class="sclg"><i class="lg-ex"></i>드러난 바닥</div></div>
+    <div class="sc" id="scA" role="tabpanel" aria-labelledby="tabA"><canvas id="cvA" aria-label="${esc(A.name)} 장면"></canvas><canvas id="mA" class="map" hidden aria-label="${esc(A.name)} 지도"></canvas><div class="tags" id="tagsA"></div><div class="lab"><b style="color:var(--a)">A</b>${esc(A.name)} · <span class="mono" id="dA"></span></div><div class="sclg"><i class="lg-ol"></i>A의 물가 경계 (B에서 드러난 곳)</div></div>
+    <div class="sc" id="scB" role="tabpanel" aria-labelledby="tabB"><canvas id="cvB" aria-label="${esc(B.name)} 장면"></canvas><canvas id="mB" class="map" hidden aria-label="${esc(B.name)} 지도"></canvas><div class="tags" id="tagsB"></div><div class="lab"><b style="color:var(--b)">B</b>${esc(B.name)} · <span class="mono" id="dB"></span></div><div class="sclg"><i class="lg-ex"></i>드러난 물가 <i class="lg-fl" style="margin-left:6px"></i>B에서만 잠김</div></div>
   </div>
-  <div class="agrid"><div class="card2"><h3><span>${Mf.name} <span class="muted" style="font-size:12px">${Mf.unit}</span></span><span class="legendA"><span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--a)" stroke-width="2"/></svg>A 기준</span><span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--b)" stroke-width="2" stroke-dasharray="5 3"/></svg>B 실험</span></span></h3>
-  <div class="charts" id="focusChart"></div><p class="muted" style="font-size:12.5px;margin:6px 0 0">그래프를 누르면 두 장면이 같은 날짜로 함께 이동해요. 금색 띠는 분기 이후 구간입니다.</p></div>
-  <div style="display:grid;gap:14px;align-content:start;min-width:0"><div class="card2"><h3>결과 설명</h3><p class="sentence" id="sentence"></p><p class="muted" style="font-size:12.5px;margin:10px 0 0" id="scope"></p></div>
-  <div class="card2"><h3>변화 경로 <span class="muted" style="font-size:12px">단계를 누르면 그날로 이동</span></h3><div class="chain" id="chain"></div></div></div></div>
+  <div class="keynums" id="keyNums"></div>
+  <div class="card2"><h3><span>${METRICS[App.an.focus].name} <span class="muted" style="font-size:12px">${METRICS[App.an.focus].unit}</span></span><span class="legendA"><span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--a)" stroke-width="2"/></svg>A ${esc(A.name)}</span><span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--b)" stroke-width="2" stroke-dasharray="5 3"/></svg>B ${esc(B.name)}</span></span></h3>
+  <div class="charts" id="focusChart"></div><p class="muted" style="font-size:12.5px;margin:6px 0 0">그래프를 누르면 두 지도와 숫자가 같은 날짜로 함께 이동해요. 세로 점선은 ${fork.day}일 차 분기, 금색 띠는 분기 이후 공통 기록 구간이에요. <span class="seg" role="group" aria-label="그래프 가로축" style="display:inline-flex;vertical-align:middle;margin-left:4px"><button data-al="abs" class="${App.an.align === 'abs' ? 'on' : ''}">날짜</button><button data-al="since" class="${App.an.align === 'since' ? 'on' : ''}">분기 후 경과일</button></span></p></div>
+  <details class="more card2"><summary>변화 경로와 결과 설명</summary><p class="sentence" id="sentence" style="margin-top:10px"></p><div class="chain" id="chain"></div><p class="muted" style="font-size:12.5px;margin:10px 0 0" id="scope"></p></details>
   <details class="more card2"><summary>다른 지표 그래프</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 12px" id="mChips"></div><div class="charts" id="charts"></div></details>
   <details class="more card2" id="logBox"><summary>근거 로그 · 비교 날짜 ±5일</summary><ul class="log" id="anLog" style="margin-top:10px"></ul></details>
   <details class="more card2"><summary>시드 반복 실행</summary><div style="margin-top:10px"><button class="btn sm" id="seedRun">시드 5개로 실행</button><div id="seedOut" class="muted" style="font-size:13px;margin-top:8px">같은 조건을 시드 5개로 다시 계산해 B−A 차이의 중앙값과 범위를 보여줍니다. 한 번의 실행에서 보인 차이가 우연인지 확인할 때 씁니다.</div></div></details>`;
+  $$('[data-al]').forEach(b => b.onclick = () => { App.an.align = b.dataset.al; drawCharts(); $$('[data-al]').forEach(x => x.classList.toggle('on', x === b)); });
   if (A.demo) {
-    $('#tbMine').onclick = () => { endTour(); App.tool = 'env'; App.panelOpen = true; location.hash = '#lab'; };
+    $('#tbMine').onclick = () => { App.labReturn = null; endTour(); App.tool = 'env'; App.panelOpen = true; location.hash = '#lab'; };
     $('#tbAgain').onclick = () => startTour(App.tour ? App.tour.from : 'guide');
   }
+  const back = $('#anBack'); if (back) { const r = App.labReturn && byId(App.labReturn.cur); back.textContent = A.demo ? '1분 실험 나가기' : r ? `실험실로 · ${r.name} ${App.labReturn.viewDay}일 차` : '실험실로'; back.onclick = A.demo ? (e => { e.preventDefault(); exitTour(); }) : null; }
   const sa = mkScene('A', $('#cvA'), A.pid, { zoom: 1.3 }), sb = sa ? mkScene('B', $('#cvB'), B.pid, { zoom: 1.3 }) : null;
   if (sa && sb) { let lock = false; sa.onCam = () => { if (lock) return; lock = true; sb.copyCamera(sa); lock = false; }; sb.onCam = () => { if (lock) return; lock = true; sa.copyCamera(sb); lock = false; }; }
   const shoreOn = () => A.pid === 'forest' && App.an.shore !== false;
   const applyShore = () => { if (sa) { sa.focusShore(shoreOn()); if (sb) sb.copyCamera(sa); } };
   applyShore();
   if ($('#anShore')) $('#anShore').onchange = e => { App.an.shore = e.target.checked; applyShore(); setAnDay(App.an.day); };
-  setAnView(App.an.map || !sb);
+  setAnView(App.an.map !== false || !sb);
   $$('#anView button').forEach(b => b.onclick = () => setAnView(b.dataset.v === 'map'));
   setAnTab(App.an.tab || 'B', true);
   $$('.abtabs [role=tab]').forEach(b => { b.onclick = () => setAnTab(b.dataset.tab); b.onkeydown = e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = b.dataset.tab === 'A' ? 'B' : 'A'; setAnTab(n); $(`.abtabs [data-tab=${n}]`).focus(); } }; });
   $('#anDay').oninput = e => setAnDay(+e.target.value);
-  $('#anDiff').onchange = e => { App.an.diff = e.target.checked; setAnDay(App.an.day); };
-  let anTimer = null; $('#anPlay').onclick = e => { if (anTimer) { clearInterval(anTimer); anTimer = null; e.target.textContent = '재생'; return; } if (App.an.day >= Math.max(A.state.day, B.state.day)) setAnDay(fork.day); e.target.textContent = '정지'; anTimer = setInterval(() => { if (route !== 'analysis' || App.an.day >= Math.max(A.state.day, B.state.day)) { clearInterval(anTimer); anTimer = null; const b = $('#anPlay'); if (b) b.textContent = '재생'; return; } setAnDay(App.an.day + 1); }, 220); };
+  // '차이 표시'와 '위치 강조'는 같은 상태 하나를 공유한다
+  $('#anDiff').onclick = () => { App.an.diff = App.an.diff === false; if (!App.an.diff) App.an.emphUntil = 0; setAnDay(App.an.day); };
+  let anTimer = null; $('#anPlay').onclick = e => { if (anTimer) { clearInterval(anTimer); anTimer = null; e.target.textContent = '재생'; return; } const end = Math.min(A.state.day, B.state.day); if (App.an.day >= end) setAnDay(fork.day); e.target.textContent = '정지'; anTimer = setInterval(() => { if (route !== 'analysis' || App.an.day >= Math.min(A.state.day, B.state.day)) { clearInterval(anTimer); anTimer = null; const b = $('#anPlay'); if (b) b.textContent = '재생'; return; } setAnDay(App.an.day + 1); }, 220); };
   $('#seedRun').onclick = () => runSeeds(A, B);
-  drawCharts(); setAnDay(App.an.day);
+  if (App.anNote) { $('#anStatus').textContent = App.anNote; App.anNote = null; }
+  drawCharts(); setAnDay(req0);
 }
 function setAnView(map) {
   App.an.map = !!map || !scenes.A;
@@ -956,14 +1052,14 @@ function forkInfo(A, B) {
   const own = B.inputs.filter(i => !ka.has(key(i)));
   const diffs = [...own.map(i => 'B: ' + inputLabel(i)), ...A.inputs.filter(i => !kb.has(key(i))).map(i => 'A: ' + inputLabel(i))];
   if (seedAt(A, MAX_DAY) !== seedAt(B, MAX_DAY)) diffs.push('시드 다름');
-  return { day, diffs, inp: own[0] || null, own };
+  return { day, diffs, inp: own[0] || null, own, onlyA: A.inputs.filter(i => !kb.has(key(i)) && i.own && !i.inherited) };
 }
 // "무엇을 바꿨나" 문장: 실제 입력 기록에서 만든다
 function changeText(A, B, f) {
   const i = f.inp;
   if (!i) return { title: f.diffs.length ? f.diffs.join(', ') : '조건 차이 없음', sub: `${f.day}일 차에 갈라진 두 세계 · ${f.diffs.includes('시드 다름') ? '우연(시드)만 다름' : '같은 조건'}` };
   let title, sub;
-  if (i.kind === 'env') { const V = VARS[i.key]; title = `${V.name} ${i.value == null ? '자동' : fmt(i.value, V.step < 1 ? 2 : 0) + (unitOf(V) === '%' ? '%' : ' ' + unitOf(V))}`; const d = changeDesc(B.pid, i.key, i.value); sub = `${d !== '기준값' ? d + ' · ' : ''}${i.day + 1}일 차부터 적용 · ${f.day}일 차 분기`; }
+  if (i.kind === 'env') { const c = condOf(B, i); title = c.ba; sub = `${c.apply}일 차부터 적용 · ${f.day}일 차 분기`; }
   else if (i.kind === 'event') { title = EVENTS[i.type].name; sub = `${inputLabel(i).replace(EVENTS[i.type].name, '').replace(/^ /, '')} · ${f.day}일 차 분기`; }
   else { title = inputLabel(i); sub = `${i.day}일 차 · ${f.day}일 차 분기`; }
   if (f.own.length > 1) sub += ` · 바꾼 조건 ${f.own.length}개`;
@@ -978,26 +1074,46 @@ function focusMetric(pid, inp) {
   return has(k) ? k : P.chain.find(c => c[0] !== 'precip')[0];
 }
 function setAnDay(d) {
+  // 비교 날짜는 하나: 지도·강조·문장·숫자·그래프 커서가 모두 이 값으로 함께 바뀐다
   const A = byId(App.an.a), B = byId(App.an.b); if (!A || !B || !$('#anDay')) return;
-  d = clamp(Math.round(d), 0, Math.max(A.state.day, B.state.day)); App.an.day = d;
-  const da = Math.min(d, A.state.day), db = Math.min(d, B.state.day);
-  const sa = stateAt(A, da), sb = stateAt(B, db);
+  const common = Math.min(A.state.day, B.state.day), req = Math.round(d), f = forkInfo(A, B);
+  d = clamp(req, 0, common); App.an.day = d;
+  // 공통 기록 범위 밖이면 한쪽만 다른 날짜로 보여 주지 않고, 범위 안 날짜로 맞춘 뒤 알린다
+  const R = $('#anRange');
+  if (A.state.day !== B.state.day) {
+    const short = A.state.day < B.state.day ? A : B, long = short === A ? B : A;
+    R.hidden = false;
+    R.innerHTML = `<span>${req > common ? `<b>${req}일 차</b>는 ‘${esc(short.name)}’의 기록(최신 ${short.state.day}일 차)보다 뒤라서 <b>${common}일 차</b>로 맞췄어요.` : `두 세계를 같은 날짜로 비교할 수 있는 범위는 <b>0–${common}일 차</b>예요. ‘${esc(long.name)}’은(는) ${long.state.day}일 차까지 있어요.`}</span>${short.state.day < MAX_DAY ? `<button class="btn sm" id="anExt">‘${esc(short.name)}’도 ${long.state.day}일 차까지 계산</button>` : ''}`;
+    const ex = $('#anExt'); if (ex) ex.onclick = () => { ex.disabled = true; $('#anStatus').textContent = '계산 중…'; setTimeout(() => { simulateTo(short, long.state.day); if (!short.demo) autosave(); App.an.day = req > common ? req : long.state.day; App.anNote = `‘${short.name}’을(를) 같은 조건 그대로 ${short.state.day}일 차까지 이어서 계산했어요.`; teardownScenes(); enterAnalysis(); }, 20); };
+  } else if (req > common) {
+    const to = Math.min(MAX_DAY, req);
+    R.hidden = false; R.innerHTML = `<span><b>${req}일 차</b>는 두 세계의 기록(최신 ${common}일 차)보다 뒤라서 <b>${common}일 차</b>로 맞췄어요.</span>${common < MAX_DAY ? `<button class="btn sm" id="anExt">두 세계를 ${to}일 차까지 계산</button>` : ''}`;
+    const ex = $('#anExt'); if (ex) ex.onclick = () => { ex.disabled = true; $('#anStatus').textContent = '계산 중…'; setTimeout(() => { for (const x of [A, B]) { simulateTo(x, to); } if (!A.demo) autosave(); App.an.day = to; App.anNote = `두 세계를 같은 조건 그대로 ${to}일 차까지 이어서 계산했어요.`; teardownScenes(); enterAnalysis(); }, 20); };
+  } else R.hidden = true;
+  const sa = stateAt(A, d), sb = stateAt(B, d);
   const df = diffField(sa, sb), show = App.an.diff !== false;
   if (scenes.A) { scenes.A.setState(sa); scenes.A.setDiff(show ? df : null, { side: 'A' }); }
   if (scenes.B) { scenes.B.setState(sb); scenes.B.setDiff(show ? df : null, { side: 'B' }); }
   if (App.an.map) drawAnMaps(sa, sb, show ? df : null);
-  // 2 · 어디가 달라졌나
-  const W = $('#stWhere');
-  if (df.exposed || df.flooded) {
-    W.innerHTML = `${df.exposed ? `<button class="diffbtn" id="dfBtn" aria-describedby="dfHint"><i class="lg-ex"></i>B에서 드러난 물가 <b>${df.exposed}</b>격자</button>` : ''}${df.flooded ? `<button class="diffbtn wa" id="dfBtn2"><i class="lg-fl"></i>B에서만 잠긴 곳 <b>${df.flooded}</b>격자</button>` : ''}<p id="dfHint" class="muted" style="font-size:12px;margin:6px 0 0">눌러서 두 장면에서 위치 강조 · 격자 1칸 ≈ 1 ha</p>`;
-    $$('#stWhere .diffbtn').forEach(b => b.onclick = emphDiff);
-  } else W.innerHTML = `<p class="nodiff">이날은 물가 차이가 없어요.</p><p class="muted" style="font-size:12px;margin:4px 0 0">날짜를 옮기거나 그래프를 눌러 다른 날을 보세요.</p>`;
-  // 3 · 얼마나 달라졌나
-  const k = App.an.focus, M = METRICS[k], va = seriesOf(A, k)[da], vb = seriesOf(B, k)[db];
-  const dv = va != null && vb != null ? vb - va : null, pct = dv != null && va ? dv / Math.abs(va) * 100 : null;
-  $('#stHow').innerHTML = `<div class="how"><span class="mono" style="color:var(--a)">A ${fmt(va, M.fmt)}</span><span class="arr">→</span><span class="mono" style="color:var(--b)">B ${fmt(vb, M.fmt)}</span><small>${M.unit}</small></div><p>${M.name} · B−A <b class="mono">${dv == null ? '—' : (dv > 0 ? '+' : '') + fmt(dv, M.fmt)}</b>${pct != null && isFinite(pct) ? ` <span class="mono">(${pct > 0 ? '+' : ''}${pct.toFixed(0)}%)</span>` : ''} · ${d}일 차</p>`;
-  $('#dA').textContent = `${da}일 차 · ${dateLabel(da)}${d > A.state.day ? ' (기록 끝)' : ''}`; $('#dB').textContent = `${db}일 차 · ${dateLabel(db)}${d > B.state.day ? ' (기록 끝)' : ''}`;
-  $('#anDay').value = d; $('#anDayL').textContent = `${d}일 차 · ${dateLabel(d)}`;
+  $('#anDiff').setAttribute('aria-pressed', show); $('#anDiff').textContent = show ? '차이 표시 켜짐' : '차이 표시 꺼짐';
+  // 2 · 지도 위 한 문장 (실제 조건과 지표로만)
+  const say = $('#anSay'); let t;
+  if (A.id === B.id) t = '같은 세계를 A와 B로 골랐어요. B에서 다른 세계를 고르세요.';
+  else if (d <= f.day) t = `${d}일 차는 분기(${f.day}일 차) 전이라 두 세계가 같아요. 날짜를 ${f.day + 1}일 차 뒤로 옮겨 보세요.`;
+  else if (df.exposed && df.flooded) t = `‘${B.name}’에서 물가 ${df.exposed}칸이 드러나고, ${df.flooded}칸은 B에서만 물에 잠겼어요.`;
+  else if (df.exposed) t = `‘${B.name}’에서 물가 ${df.exposed}칸이 드러났어요.`;
+  else if (df.flooded) t = `‘${B.name}’에서만 ${df.flooded}칸이 물에 잠겼어요.`;
+  else t = '이날은 물가 차이가 없어요.';
+  say.textContent = `${d}일 차 · ${t}`; say.classList.toggle('none', !(df.exposed || df.flooded) || d <= f.day);
+  // 4 · 핵심 숫자: '드러난 물가'(A 물 → B 마른 땅)와 '수면 면적 차이'(B − A)는 따로 센다
+  const k = App.an.focus, M = METRICS[k], va = seriesOf(A, k)[d], vb = seriesOf(B, k)[d];
+  const dv = va != null && vb != null ? vb - va : null, pct = dv != null && va ? dv / Math.abs(va) * 100 : null, dw = df.wetB - df.wetA;
+  $('#keyNums').innerHTML = `<div class="kn"><div class="l">수면 면적 · 물이 있는 칸</div><div class="v mono"><span class="a">A ${df.wetA}칸</span><span class="ar">→</span><span class="b">B ${df.wetB}칸</span><small>${dw === 0 ? '차이 없음' : `B−A ${dw > 0 ? '+' : '−'}${Math.abs(dw)}칸`}</small></div></div>
+  <div class="kn"><div class="l"><i class="lg-ex"></i>드러난 물가 · A에선 물, B에선 마른 땅</div><div class="v mono">${df.exposed}칸${df.flooded ? `<small>B에서만 잠긴 곳 ${df.flooded}칸</small>` : ''}</div>${df.exposed || df.flooded ? `<button class="btn sm" id="dfBtn">지도에서 위치 강조</button>` : ''}</div>
+  ${k === 'water' ? '' : `<div class="kn"><div class="l">${M.name}</div><div class="v mono"><span class="a">A ${fmt(va, M.fmt)}</span><span class="ar">→</span><span class="b">B ${fmt(vb, M.fmt)}</span><small>${M.unit} · B−A ${dv == null ? '—' : (dv > 0 ? '+' : '') + fmt(dv, M.fmt)}${pct != null && isFinite(pct) ? ` (${pct > 0 ? '+' : ''}${pct.toFixed(0)}%)` : ''}</small></div></div>`}`;
+  const eb = $('#dfBtn'); if (eb) eb.onclick = emphDiff;
+  $('#dA').textContent = `${d}일 차 · ${dateLabel(d)}`; $('#dB').textContent = `${d}일 차 · ${dateLabel(d)}`;
+  $('#anDay').value = d; $('#anDayL').textContent = `${d}일 차 · ${dateLabel(d)}`; $('#anHeadDay').textContent = `${d}일 차`;
   updateCursor(); anLog(); syncUrl();
 }
 function drawAnMaps(sa, sb, df) {
@@ -1006,17 +1122,17 @@ function drawAnMaps(sa, sb, df) {
 }
 function emphDiff() {
   for (const k of ['A', 'B']) scenes[k] && scenes[k].emphasizeDiff(2600);
-  if (App.an.diff === false) { App.an.diff = true; $('#anDiff').checked = true; }
+  App.an.diff = true;
   App.an.emphUntil = performance.now() + 2600; setAnDay(App.an.day);
   setTimeout(() => { if (route === 'analysis') setAnDay(App.an.day); }, 2650);
   $('.twin').scrollIntoView({ block: 'nearest', behavior: RM ? 'auto' : 'smooth' });
 }
 // 1 = A에선 물, B에선 드러난 바닥 · 3 = B에서만 물에 잠김 · 2 = 다른 지표 차이가 큰 격자
 function diffField(a, b) {
-  const out = new Uint8Array(N * N); const T = getTerrain(a.pid); let exposed = 0, flooded = 0;
+  const out = new Uint8Array(N * N); const T = getTerrain(a.pid); let exposed = 0, flooded = 0, wetA = 0, wetB = 0;
   const wet = (s, i) => a.pid === 'forest' ? wetCell(s, i) : s.L - T.elev[i] > 0.03;
   for (let i = 0; i < N * N; i++) {
-    const wa = wet(a, i), wb = wet(b, i);
+    const wa = wet(a, i), wb = wet(b, i); if (wa) wetA++; if (wb) wetB++;
     if (wa && !wb) { out[i] = 1; exposed++; continue; }
     if (!wa && wb) { out[i] = 3; flooded++; continue; }
     let m = 0;
@@ -1025,7 +1141,7 @@ function diffField(a, b) {
     else m = Math.abs(b.duck[i] - a.duck[i]) * 3 + Math.abs(b.trapa[i] - a.trapa[i]) * 3;
     if (m > 1) out[i] = 2;
   }
-  out.exposed = exposed; out.flooded = flooded; return out;
+  out.exposed = exposed; out.flooded = flooded; out.wetA = wetA; out.wetB = wetB; return out;
 }
 function seriesOf(w, k) { return w.metrics.map(m => m ? (k === 'herb' ? m.herb : k === 'fish' ? m.fish : m[k]) : null); }
 function firstDiv(A, B, k, from) {
@@ -1133,7 +1249,9 @@ function runSeeds(A, B) {
 let guideBound = false;
 function renderGuide() {
   const w = byId(userCtx().cur);
-  $('#gResume').hidden = !w; if (w) $('#gResume').textContent = `실험실로 돌아가기 · ${w.name} ${userCtx().viewDay}일 차`;
+  // 실험실에서 왔다면 '자유 실험' 대신 '실험실로 돌아가기'(세계·날짜 표시)를 보여 준다
+  const back = !!w && !w.demo && App.returning !== undefined && (App.labVisited || App.returning);
+  $('#gResume').hidden = !back; $('#gFree').hidden = back; if (back) $('#gResume').textContent = `실험실로 돌아가기 · ${w.name} ${clamp(userCtx().viewDay, 0, w.state.day)}일 차`;
   if (guideBound) return; guideBound = true;
   $('#gStart').onclick = () => startTour('guide');
   $('#gFree').onclick = () => { location.hash = '#lab'; };
@@ -1175,12 +1293,10 @@ function closeModal() { $('#modalRoot').innerHTML = ''; }
 let toastT; function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3600); }
 
 // =================== boot ===================
-$('#ctaExample').onclick = () => startTour('home');
-$('#ctaLab').onclick = e => { e.preventDefault(); location.hash = '#guide'; };
 (async function boot() {
   try { const mm = await import('./map2d.js'); drawMap = mm.drawMap; mapPick = mm.mapPick; focusView = mm.focusView; } catch (e) { console.warn('2D 지도 모듈 오류', e); }
   try { const m = await import('./scene.js'); Diorama = m.Diorama; }
   catch (e) { console.warn('3D 모듈을 불러오지 못해 2D 지도로 표시합니다.', e); }
-  if (!load()) { seedStarter(); save(true); }
+  App.returning = load(); if (!App.returning) { seedStarter(); save(true); }
   go(); requestAnimationFrame(loop);
 })();

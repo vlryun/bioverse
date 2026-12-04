@@ -14,7 +14,9 @@
 <meta name="description" content="multiverse of the life — 같은 생태계에서 다른 미래를 관찰하는 3D 생태계 시뮬레이션">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://hangeul.pstatic.net/hangeul_static/css/maru-buri.css">
 <style>
 /* Layout: living diorama — 3D 장면이 중심, 주변을 탐구 도구가 감싼다 (LAB: 상단 56 / 좌측 64 / 우측 340 / 하단 타임라인) */
 :root {
@@ -23,14 +25,16 @@
   --text: #E8EEE6; --muted: #9DAEA3; --faint: #6f8276;
   --accent: #8FBA9E; --water: #8AB6CF; --event: #D5AD72; --danger: #C97872;
   --a: #8FBA9E; --b: #8AB6CF;
-  --f-display: 'Space Grotesk', 'IBM Plex Sans KR', system-ui, sans-serif;
-  --f-body: 'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
-  --f-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  /* 제목: 마루부리(세리프, 박물관 설명판 느낌) · 본문·숫자: Pretendard(고정폭 숫자) · 영문 로고만 Space Grotesk */
+  --f-display: 'MaruBuriBold', 'MaruBuri', 'Noto Serif KR', serif;
+  --f-body: 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --f-mono: 'Pretendard Variable', Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --f-brand: 'Space Grotesk', 'Pretendard Variable', system-ui, sans-serif;
   --r: 10px; --r-s: 8px; --u: 8px; --t: 180ms;
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { background: var(--bg); color: var(--text); font-family: var(--f-body); font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+body { background: var(--bg); color: var(--text); font-family: var(--f-body); font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 50; background: var(--bg); }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -65,16 +69,16 @@ input[type=number] { font-family: var(--f-mono); width: 90px; }
 .home-wrap { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
 .inner { max-width: 1240px; margin: 0 auto; }
 .nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
-.wordmark { font-family: var(--f-display); font-weight: 700; letter-spacing: .14em; font-size: 18px; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+.wordmark { font-family: var(--f-brand); font-weight: 700; letter-spacing: .14em; font-size: 18px; color: var(--text); text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
 .wordmark svg { width: 22px; height: 22px; }
 .nav nav { display: flex; gap: 6px; flex-wrap: wrap; }
 .hero { display: grid; gap: 20px; padding-block: 4px 40px; }
 .hero-copy { position: absolute; left: 22px; top: 18px; pointer-events: none; z-index: 2; }
 .hero-text { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 32px; align-items: end; }
 .hero-text .desc { grid-column: 1; } .hero-text .ctas { grid-column: 2; grid-row: 1 / span 2; }
-.hero h1 { font-family: var(--f-display); font-weight: 700; font-size: clamp(40px, 6vw, 84px); line-height: .9; letter-spacing: -.02em; margin: 10px 0 4px; }
+.hero h1 { font-family: var(--f-brand); font-weight: 700; font-size: clamp(40px, 6vw, 84px); line-height: .9; letter-spacing: -.02em; margin: 10px 0 4px; }
 .hero h1 span { display: block; font-size: .22em; letter-spacing: .32em; font-weight: 500; color: var(--accent); margin-top: 14px; text-transform: lowercase; }
-.hero .slogan { font-family: var(--f-display); font-size: 18px; color: var(--water); letter-spacing: .06em; margin: 10px 0 0; }
+.hero .slogan { font-family: var(--f-brand); font-size: 18px; color: var(--water); letter-spacing: .06em; margin: 10px 0 0; }
 .hero .lead { font-size: 22px; font-weight: 600; margin: 0 0 10px; text-wrap: balance; }
 .hero p.desc { color: var(--muted); max-width: 52ch; margin: 0 0 22px; }
 .hero .ctas { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -332,6 +336,32 @@ details.adv > summary:hover { color: var(--text); }
 .tl .grow { flex: 1; }
 #tFork.hot { background: var(--event); color: #1a140b; font-weight: 600; }
 .cmpbtn { color: var(--muted); }
+/* 상태별 주 행동은 하나만: .main이 붙은 버튼만 채운 색 */
+#timeline .row1 .btn.main { background: var(--accent); border-color: var(--accent); color: #0f1a14; font-weight: 600; }
+#tFork.main { background: var(--event); border-color: var(--event); color: #1a140b; }
+#tPlay:not(.main) { background: transparent; color: var(--text); border-color: var(--line-2); font-weight: 500; }
+#tFork, #tCompare { min-width: 0; }
+.ov.tc { left: 50%; top: 12px; transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; width: min(520px, calc(100% - 340px)); pointer-events: none; }
+.ov.tc > * { pointer-events: auto; }
+.forknote, .pastbanner { background: rgba(16,25,21,.92); border: 1px solid var(--b); border-radius: var(--r-s); padding: 8px 12px; font-size: 13px; line-height: 1.45; display: flex; gap: 10px; align-items: flex-start; }
+.forknote b { color: var(--b); } .forknote .x { margin-left: auto; flex: none; }
+.pastbanner { border-color: rgba(138,182,207,.55); color: var(--text); }
+.pastbanner::before { content: "◷"; color: var(--water); }
+.anhead { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; font-size: 14.5px; margin: 0 0 10px; }
+.anhead .w { font-weight: 600; } .anhead .tagA, .anhead .tagB { font-family: var(--f-mono); font-size: 11.5px; padding: 1px 6px; border-radius: 4px; color: #0f1a14; }
+.anhead .tagA { background: var(--a); } .anhead .tagB { background: var(--b); }
+.anhead .c { color: var(--muted); font-size: 13.5px; }
+.ansay { font-family: var(--f-display); font-size: 19px; margin: 4px 0 10px; line-height: 1.4; }
+.ansay.none { color: var(--muted); }
+.keynums { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 12px 0; }
+.kn { border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 10px 12px; min-width: 0; }
+.kn .l { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; } .kn .v { font-size: 18px; margin-top: 2px; } .kn .v small { font-size: 12px; color: var(--muted); margin-left: 4px; }
+.kn .v .a { color: var(--a); } .kn .v .b { color: var(--b); } .kn .v .ar { color: var(--faint); margin: 0 4px; }
+.kn button { margin-top: 8px; }
+.anrange { margin: 0 0 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.anctl .tgl[aria-pressed=true] { border-color: var(--event); color: var(--event); background: rgba(213,173,114,.12); }
+.mworld { display: none; }
+.anstatus { font-size: 12.5px; color: var(--muted); min-height: 1em; }
 .cmpbtn.ready { border-color: var(--water); color: var(--water); background: rgba(138,182,207,.1); font-weight: 600; }
 .tl-more { position: relative; }
 .tl-more > summary { list-style: none; } .tl-more > summary::-webkit-details-marker { display: none; }
@@ -409,6 +439,8 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
   .agrid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 860px) {
+  .mworld { display: block; background: rgba(16,25,21,.9); border: 1px solid var(--line); border-radius: var(--r-s); padding: 5px 9px; font-size: 12.5px; max-width: calc(100vw - 24px); } .mworld b { font-size: 14px; } .mworld span { color: var(--event); }
+  .ov.tc { width: calc(100% - 24px); top: 194px; } .ansay { font-size: 17px; }
   .hero-stage { height: 68vh; min-height: 420px; }
   .hero-text { grid-template-columns: minmax(0, 1fr); } .hero-text .ctas { grid-column: 1; grid-row: auto; }
   .stage-q { display: none; }
@@ -422,7 +454,7 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
   /* 모바일: 도구는 하단 시트로 */
   #lab.panel-open .side { display: block; position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom, 0px)); max-height: 62vh; z-index: 40; border: 1px solid var(--line-2); border-bottom: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 40px rgba(0,0,0,.5); }
   .sidehead { border-radius: 16px 16px 0 0; } .sidehead::before { content: ""; position: absolute; left: 50%; top: 5px; width: 36px; height: 4px; border-radius: 2px; background: var(--line-2); transform: translateX(-50%); }
-  .ov.tr { left: 12px; right: auto; top: 64px; } .ov.tl { top: 10px; }
+  .ov.tr { left: 12px; right: auto; top: 146px; } .ov.tl { top: 10px; }
   #camSeg button { padding: 5px 7px; }
   .coach { bottom: 8px; width: calc(100% - 16px); padding: 12px; } .coach h3 { font-size: 16px; }
   .tl .row1 { gap: 6px; } .tl-date { min-width: 0; } .tl-date b { font-size: 16px; }
@@ -471,10 +503,7 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
       <div class="hero-text">
         <p class="lead">같은 생태계에서 다른 미래를 관찰하다</p>
         <p class="desc">생태계 조건을 바꾸고, 과거 시점으로 돌아가 다른 선택을 하고, 두 세계가 갈라지는 과정을 같은 카메라로 비교합니다. 온대 산림에서 30일 차부터 비가 40% 덜 내리면 계곡 웅덩이의 어느 물가부터 바닥이 드러날까요?</p>
-        <div class="ctas">
-          <button class="btn primary" id="ctaExample">1분 실험 시작</button>
-          <a class="btn" href="#guide" id="ctaLab">처음이라면 가이드</a>
-        </div>
+        <div class="ctas" id="heroCtas"></div>
       </div>
     </div>
 
@@ -534,11 +563,12 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
   <div class="scene" id="labScene">
     <canvas id="labCanvas" tabindex="0" aria-label="3D 생태계 장면. 생물이나 지형을 눌러 선택"></canvas>
     <canvas id="labMap" hidden aria-label="2D 상단 지도. 휠이나 +/− 버튼으로 확대, 끌어서 이동, 눌러서 선택"></canvas>
-    <div class="mapzoom" id="mapZoom" hidden role="group" aria-label="지도 확대"><button class="btn icon" data-z="in" aria-label="확대">+</button><button class="btn icon" data-z="out" aria-label="축소">−</button><button class="btn sm" data-z="fit">전체</button></div>
+    <div class="mapzoom" id="mapZoom" hidden role="group" aria-label="지도 확대"><button class="btn icon" data-z="in" aria-label="확대">+</button><button class="btn icon" data-z="out" aria-label="축소">−</button><button class="btn sm" data-z="fit">전체 보기</button></div>
     <div class="tags" id="labTags"></div>
-    <div class="ov tl"><div class="daybadge"><div><div class="eyebrow" style="font-size:10px">DAY</div><div class="d" id="sDay">0</div></div><div><div id="sDate" style="font-size:13px">5월 1일</div><div class="w" id="sWx"></div></div></div><span id="sRO"></span></div>
-    <div class="ov tr"><div class="seg strong" id="viewSeg" role="group" aria-label="보기 방식"><button data-view="3d" class="on" aria-pressed="true">입체 보기</button><button data-view="map" aria-pressed="false">지도 보기</button></div><div class="seg" id="camSeg" role="group" aria-label="카메라 각도"><button data-cam="diorama" class="on">기본 각도</button><button data-cam="top">위에서</button><button data-cam="close">가까이</button><button data-cam="follow">따라가기</button></div><span class="glnote" id="glNote" hidden>이 기기에서는 입체 보기를 쓸 수 없어 지도 보기로 보여 드려요.</span></div>
+    <div class="ov tl"><div class="mworld" id="mWorld"></div><div class="daybadge"><div><div class="eyebrow" style="font-size:10px">DAY</div><div class="d" id="sDay">0</div></div><div><div id="sDate" style="font-size:13px">5월 1일</div><div class="w" id="sWx"></div></div></div><span id="sRO"></span></div>
+    <div class="ov tr"><div class="seg strong" id="viewSeg" role="group" aria-label="보기 방식"><button data-view="3d" class="on" aria-pressed="true">입체 보기</button><button data-view="map" aria-pressed="false">지도 보기</button></div><div class="seg" id="camSeg" role="group" aria-label="카메라 각도"><button data-cam="diorama" class="on">전체 보기</button><button data-cam="top">위에서</button><button data-cam="close">가까이</button><button data-cam="follow">따라가기</button></div><span class="glnote" id="glNote" hidden>이 기기에서는 입체 보기를 쓸 수 없어 지도 보기로 보여 드려요.</span></div>
     <div class="ov bl"><div class="legend" id="legend"></div></div>
+    <div class="ov tc" id="labMsgs"><div class="forknote" id="forkNote" hidden role="status"></div><div class="pastbanner" id="pastBanner" hidden role="status"></div></div>
     <div class="coach" id="coach" hidden role="region" aria-label="1분 실험 안내" aria-live="polite"></div>
   </div>
   <aside class="side" id="side"></aside>
@@ -546,7 +576,7 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
     <div class="row1">
       <div class="tl-play"><button class="btn icon" id="tStepB" aria-label="하루 뒤로">⟨</button><button class="btn primary" id="tPlay" style="min-width:76px">재생</button><button class="btn icon" id="tStepF" aria-label="하루 앞으로">⟩</button></div>
       <div class="tl-date" aria-live="polite"><b id="tlDay">0일 차</b><span id="tlDate">5월 1일</span></div>
-      <span class="pastnote" id="tlPast" hidden>지난 날짜를 보는 중 · 기록 <span id="tlRecDay" class="mono">0</span>일 <button class="btn sm" id="tLatest">최신 상태로</button></span>
+      <span class="pastnote" id="tlPast" hidden>최신 기록 <span id="tlRecDay" class="mono">0</span>일 차 <button class="btn sm" id="tLatest">최신 상태로</button></span>
       <span class="grow"></span>
       <button class="btn sm event" id="tFork">이날에서 새 세계 만들기</button>
       <button class="btn sm cmpbtn" id="tCompare">두 세계 비교</button>
@@ -554,7 +584,6 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
         <div class="seg speed" id="speedSeg" role="group" aria-label="배속"><button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="5">5×</button></div>
         <label class="daybox">날짜 <input type="number" id="tDay" min="0" max="180" value="0"></label>
         <span class="muted mono" style="font-size:12px" id="tRec">기록 0일</span>
-        <button class="btn sm ghost" id="tTree">분기 트리</button>
       </div></details>
     </div>
     <div class="track" id="track" role="slider" tabindex="0" aria-label="타임라인 스크러버" aria-valuemin="0" aria-valuemax="180" aria-valuenow="0">
@@ -571,7 +600,7 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
     </a>
     <nav class="mainnav" aria-label="주 메뉴"></nav>
     <span class="grow"></span>
-    <a class="btn sm hide-m" href="#lab">실험실로</a>
+    <a class="btn sm" href="#lab" id="anBack">실험실로</a>
   </header>
   <div class="abar" id="abar"></div>
   <div class="abody" id="abody"></div>
@@ -591,14 +620,13 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
         <div class="eyebrow">가이드 · multiverse of the life</div>
         <h1>같은 숲에서, 다른 미래를 만들어 보세요.</h1>
         <p class="g-lead">비가 적게 내리면 숲은 어떻게 달라질까요? 같은 날의 숲에서 출발해 두 결과를 비교해 보세요.</p>
-        <div class="g-ctas"><button class="btn primary lg" id="gStart">1분 실험 시작</button><button class="btn lg" id="gFree">자유 실험</button></div>
+        <div class="g-ctas"><button class="btn primary lg" id="gStart">1분 실험 시작</button><button class="btn lg" id="gFree">자유 실험</button><button class="btn lg ghost" id="gResume" hidden>실험실로 돌아가기</button></div>
         <ol class="g-steps" aria-label="1분 실험 순서">
           <li><b>1 · 시작</b><span>30일 차 숲과 물가 보기</span></li>
           <li><b>2 · 분기</b><span>비 40% 줄인 새 세계 만들기</span></li>
           <li><b>3 · 비교</b><span>70일 차 두 숲의 물가 비교</span></li>
         </ol>
         <p class="muted g-note">예시 실험은 전용 세계에서 진행돼요. 내가 만든 세계와 저장 기록에는 영향을 주지 않아요.</p>
-        <button class="btn sm ghost" id="gResume" hidden>실험실로 돌아가기</button>
       </section>
       <section class="g-faq" aria-labelledby="gFaqH">
         <h2 id="gFaqH">자주 묻는 질문</h2>

@@ -129,11 +129,13 @@ export function drawMap(cv, st, opts = {}) {
   ctx.save(); ctx.beginPath(); ctx.rect(tf.ox, tf.oy, N * s, N * s); ctx.clip();
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(Ly.ground, tf.ox, tf.oy, N * s, N * s);
+  // 전체 보기에서 물이 먼저 읽히도록 밝은 테두리(외곽 발광)를 한 겹 깐 뒤 물을 그린다
+  if ('filter' in ctx) { ctx.filter = `drop-shadow(0 0 ${Math.max(1.2, s * 0.08).toFixed(1)}px rgba(214,240,244,.95))`; ctx.drawImage(Ly.water, tf.ox, tf.oy, N * s, N * s); ctx.filter = 'none'; }
   ctx.drawImage(Ly.water, tf.ox, tf.oy, N * s, N * s);
   // 수관: 3D와 같은 자리·같은 존재 규칙의 나무를 원으로
   if (st.pid === 'forest' && st.cov && st.cov.quercus) {
     const kinds = [['quercus', '#5b7a3a', 0.42], ['carpinus', '#6d8757', 0.33], ['pinus', '#2f4c38', 0.3]];
-    ctx.globalAlpha = s < 10 ? 0.55 : 0.78;
+    ctx.globalAlpha = s < 24 ? 0.5 : 0.78; // 전체 보기에서는 수관을 옅게: 물·숲 경계·열린 땅이 먼저 읽힌다
     kinds.forEach(([k, col, r], order) => {
       ctx.fillStyle = col; ctx.beginPath();
       for (let i = 0; i < NN; i++) for (let sl = 0; sl < 2; sl++) {
@@ -145,7 +147,7 @@ export function drawMap(cv, st, opts = {}) {
       ctx.fill();
     });
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = 'rgba(28,46,30,.85)'; ctx.lineWidth = Math.max(1, s * 0.07); ctx.setLineDash([Math.max(3, s * 0.3), Math.max(2, s * 0.18)]);
+    ctx.strokeStyle = 'rgba(226,240,214,.85)'; ctx.lineWidth = Math.max(1.4, s * 0.07); ctx.setLineDash([Math.max(3, s * 0.3), Math.max(2, s * 0.18)]);
     contour(ctx, Ly.cf, 0.35, tf); ctx.setLineDash([]);
   }
   if (kind) {
@@ -170,21 +172,21 @@ export function drawMap(cv, st, opts = {}) {
   // 동물: 이동 방향으로 회전한 실루엣. 작게 보면 단순형, 확대·선택하면 세부형과 이름
   if (opts.agents !== false) {
     const selId = opts.sel && opts.sel.type === 'agent' ? opts.sel.id : null; let selA = null;
-    const fs = Math.max(11, Math.min(14, s * 0.3)) * (W > 900 ? 1.4 : 1);
+    const fs = Math.max(11, Math.min(14, s * 0.3)) * (W > 900 ? 1.4 : 1), full = tf.view.size >= N;
     for (const a of st.agents) {
       const dx = a.x - a.px, dy = a.y - a.py, ang = dx || dy ? Math.atan2(dy, dx) : hashf(a.id, 77) * 6.283;
       const size = (SIL[a.sp] || 0.5) * (a.age < 25 ? 0.65 : 1), L = Math.max(5, size * s);
       const X = tf.ox + a.x * s, Y = tf.oy + a.y * s; if (X < -20 || Y < -20 || X > W + 20 || Y > H + 20) continue;
-      ctx.save(); ctx.translate(X, Y); ctx.rotate(ang);
+      ctx.save(); ctx.translate(X, Y); ctx.rotate(ang); if (full && a.id !== selId) ctx.globalAlpha = 0.72;
       silhouette(ctx, a.sp, L, L < 16 && a.id !== selId, SPECIES[a.sp].color);
       ctx.restore();
       if (a.id === selId) selA = a;
-      else if (opts.labels !== false && s > 46) { ctx.font = `${fs | 0}px system-ui, sans-serif`; ctx.fillStyle = 'rgba(245,240,228,.92)'; ctx.textAlign = 'center'; ctx.fillText(SPECIES[a.sp].name, X, Y - L * 0.45 - 4); }
+      else if (opts.labels !== false && s > 46) { ctx.font = `${fs | 0}px 'Pretendard Variable', system-ui, sans-serif`; ctx.fillStyle = 'rgba(245,240,228,.92)'; ctx.textAlign = 'center'; ctx.fillText(SPECIES[a.sp].name, X, Y - L * 0.45 - 4); }
     }
     if (selA) {
       const X = tf.ox + selA.x * s, Y = tf.oy + selA.y * s, L = Math.max(14, (SIL[selA.sp] || 0.5) * s);
       ctx.strokeStyle = '#F3D7A6'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(X, Y, L * 0.75 + 4, 0, 6.283); ctx.stroke();
-      const txt = `${SPECIES[selA.sp].name} · ${selA.beh}`; ctx.font = `600 ${fs | 0}px system-ui, sans-serif`;
+      const txt = `${SPECIES[selA.sp].name} · ${selA.beh}`; ctx.font = `600 ${fs | 0}px 'Pretendard Variable', system-ui, sans-serif`;
       const w = ctx.measureText(txt).width + 14, by = Y - L * 0.75 - 12 - fs;
       ctx.fillStyle = 'rgba(243,215,166,.95)'; ctx.fillRect(X - w / 2, by, w, fs + 8); ctx.fillStyle = '#1b1a14'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(txt, X, by + 4); ctx.textBaseline = 'alphabetic';
     }

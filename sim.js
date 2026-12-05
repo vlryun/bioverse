@@ -4,7 +4,7 @@ import { PRESETS, SPECIES, N, START_DOY, EVENTS } from './data.js';
 import { ECO2, KEY_TEXT } from './eco2.js';
 export { ECO2, KEY_TEXT };
 
-export const MODEL_VERSION = 'bv-sim 1.1.0';
+export const MODEL_VERSION = 'bv-sim 1.2.0';
 const NN = N * N;
 const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -289,7 +289,7 @@ export function tick(st, inputs, seed) {
 function applyOneShot(st, ev, seed, nd) {
   const T = getTerrain(st.pid);
   const inR = (i, r) => { const x = i % N, y = (i / N) | 0; return (x - ev.cx) ** 2 + (y - ev.cy) ** 2 <= r * r; };
-  if (ev.type === 'fire' && st.pid === 'forest') { for (let i = 0; i < NN; i++) if (inR(i, 1.2)) st.fire[i] = 1; st.fireI = ev.intensity; st.fireEnd = ev.start + ev.dur; }
+  if (ev.type === 'fire' && st.pid === 'forest') { for (let i = 0; i < NN; i++) if (inR(i, 1.2)) st.fire[i] = 3; st.fireI = ev.intensity; st.fireEnd = ev.start + ev.dur; }
   if (ev.type === 'logging' && st.cov) {
     for (let i = 0; i < NN; i++) if (inR(i, ev.radius)) for (const k in st.cov) st.cov[k][i] *= 1 - ev.rate / 100;
   }
@@ -365,10 +365,12 @@ function resForest(st, seed, nd, T) {
   const fWm = clamp((thm - 14) / 14), fTm = betaT(w.T, 5, 24, 33);
   st.myc = clamp(st.myc + 0.05 * fTm * fWm * (1 - st.myc) - 0.025 * (1 - fWm) * st.myc);
   st.rainMem = st.rainMem * 0.75 + (w.P > 15 ? 1 : 0);
+  // 낙엽층 건조 일수: 표층 연료는 토양보다 빨리 마른다 (5 mm 넘는 비에 다시 젖음)
+  st.dryD = w.P > 5 ? 0 : (st.dryD || 0) + (w.P < 1 ? 1 : 0.5);
   const trig = clamp(st.rainMem) * betaT(w.T, 8, 17, 27);
   st.fruit = clamp(st.fruit * 0.8 + 0.4 * st.myc * trig);
   // 산불 확산 (연료·건조도·바람)
-  if (st.fire.some(v => v === 1)) {
+  if (st.fire.some(v => v === 1 || v === 3)) {
     const r = rngFor(seed, 'fire', nd), next = [];
     const wx = Math.cos(st.windDir), wy = Math.sin(st.windDir);
     const done = (st.fireEnd && nd >= st.fireEnd) || w.P > 10;
@@ -379,14 +381,15 @@ function resForest(st, seed, nd, T) {
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dy) continue; const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= N || yy >= N) continue;
         const j = yy * N + xx; if (st.fire[j]) continue;
-        const th = thetaOf(st, j), dry = clamp((34 - th) / 20), fuel = clamp(st.und[j] / 220 + canopyFrac(st, j) * 0.5);
+        const th = thetaOf(st, j), dry = clamp(0.65 * clamp((st.dryD || 0) / 6) + 0.35 * clamp((38 - th) / 18)), fuel = clamp(st.und[j] / 220 + canopyFrac(st, j) * 0.5);
         const al = (dx * wx + dy * wy) / Math.hypot(dx, dy); const windF = 1 + 0.25 * w.wind * Math.max(0, al) / 3;
         const up = T.elev[j] > T.elev[i] ? 1.25 : 0.85; // 오르막으로 빠르게
         if (r() < 0.42 * (st.fireI || 0.7) * dry * fuel * windF * up) st.fire[j] = 3; // 3 = 새로 발화
       }
     }
-    for (const i of next) { st.fire[i] = 2; st.und[i] = 4; for (const k in st.lai) st.lai[k][i] *= 0.2; for (const k in st.cov) st.cov[k][i] *= 0.55; st.seed[i] *= 0.1; st.W[i] *= 0.7; }
-    let nb = 0; for (let i = 0; i < NN; i++) if (st.fire[i] === 3) { st.fire[i] = done ? 2 : 1; nb++; }
+    const burn = i => { st.fire[i] = 2; st.und[i] = 4; for (const k in st.lai) st.lai[k][i] *= 0.2; for (const k in st.cov) st.cov[k][i] *= 0.55; st.seed[i] *= 0.1; st.W[i] *= 0.7; };
+    for (const i of next) burn(i);
+    let nb = 0; for (let i = 0; i < NN; i++) if (st.fire[i] === 3) { if (done) burn(i); else st.fire[i] = 1; nb++; }
     if (done && next.length) st.notes.push(w.P > 10 ? '비로 산불 진화' : '산불 종료');
   }
 }

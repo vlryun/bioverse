@@ -1,4 +1,4 @@
-# BIOVERSE — multiverse of the life
+# BIOVERSE — multiverse of life
 
 explore the unseen · 같은 생태계에서 다른 미래를 관찰하다
 

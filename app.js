@@ -123,13 +123,45 @@ const userCtx = () => App.tour ? App.tour.prev : { cur: App.cur, viewDay: App.vi
 const userWorlds = () => App.worlds.filter(w => !w.demo);
 function save(silent) {
   try {
-    const data = userWorlds().map(w => ({ id: w.id, name: w.name, pid: w.pid, seeds: w.seeds, parentId: w.parentId, forkDay: w.forkDay, inputs: w.inputs, changed: w.changed, created: w.created, edited: w.edited, frontier: w.state.day }));
+    const data = userWorlds().map(recOf);
     const u = userCtx(); const cw = byId(u.cur); const cur = cw && !cw.demo ? u.cur : data[0] && data[0].id;
     localStorage.setItem(STORE, JSON.stringify({ v: MODEL_VERSION, worlds: data, cur, view: { day: cw && !cw.demo ? u.viewDay : null, tool: u.tool, panel: !!u.panelOpen } }));
     if (!silent) toast('저장했습니다. 이 브라우저에 세계 ' + data.length + '개가 남아 있습니다.');
   } catch (e) { if (!silent) toast('브라우저 저장소를 쓸 수 없어 저장하지 못했습니다. 탭을 닫으면 세계가 사라집니다.'); }
 }
 let saveT; const autosave = () => { clearTimeout(saveT); saveT = setTimeout(() => save(true), 800); };
+function buildWorld(r) {
+    const parent = r.parentId ? byId(r.parentId) : null;
+    let w;
+    if (parent) { w = makeWorld({ pid: r.pid, name: r.name, parent, forkDay: r.forkDay, inputs: r.inputs, seeds: r.seeds, changed: r.changed }); for (const inp of w.inputs) if (inp.own && !inp.inherited && inp.day === r.forkDay) { const c = condOf(w, inp); w.log.push({ day: r.forkDay, text: `분기 조건: ${c.ba} · ${c.apply}일 차부터 적용`, kind: 'inp' }); } }
+    else w = makeWorld({ pid: r.pid, name: r.name, seeds: r.seeds, inputs: r.inputs, changed: r.changed });
+    w.id = r.id; w.created = r.created; w.edited = r.edited;
+    simulateTo(w, r.frontier); return w;
+}
+const recOf = w => ({ id: w.id, name: w.name, pid: w.pid, seeds: w.seeds, parentId: w.parentId, forkDay: w.forkDay, inputs: w.inputs, changed: w.changed, created: w.created, edited: w.edited, frontier: w.state.day });
+// ---------- 공유 링크: 기존 주소(w·a·b·d)는 그대로, 조건 레시피(r)를 덧붙여 다른 기기에서도 같은 세계를 다시 계산한다 ----------
+const b64e = o => { const u = new TextEncoder().encode(JSON.stringify(o)); let t = ''; for (const c of u) t += String.fromCharCode(c); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const b64d = t => { const b = atob(t.replace(/-/g, '+').replace(/_/g, '/')); return JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0)))); };
+function shareRecipe(ids) {
+  const out = [], seen = new Set();
+  const add = id => { const w = byId(id); if (!w || w.demo || seen.has(id)) return; if (w.parentId) add(w.parentId); seen.add(id); const r = recOf(w); delete r.created; delete r.edited; out.push(r); };
+  ids.forEach(add); return out.length ? b64e(out) : '';
+}
+const recSig = r => JSON.stringify([r.pid, r.seeds, r.forkDay, (r.inputs || []).map(i => [i.kind, i.type || i.key, i.start ?? i.day, i.value, i.dur, i.cx, i.cy])]);
+function importShared(str) {
+  let list; try { list = b64d(str); } catch (e) { console.warn('share', e); return {}; }
+  if (!Array.isArray(list)) return {};
+  const map = {}; let made = 0;
+  for (const r0 of list) {
+    const r = { ...r0, parentId: r0.parentId ? (map[r0.parentId] || r0.parentId) : null };
+    if (r.parentId && !byId(r.parentId)) continue;
+    const ex = byId(r0.id);
+    if (ex && !ex.demo && recSig(recOf(ex)) === recSig(r)) { map[r0.id] = ex.id; if (ex.state.day < r.frontier) simulateTo(ex, r.frontier); continue; }
+    const w = buildWorld(r); if (ex) w.id = nid('w'); w.created = w.edited = Date.now(); App.worlds.push(w); map[r0.id] = w.id; made++;
+  }
+  if (made) { save(true); setTimeout(() => toast(`공유 링크의 세계 ${made}개를 이 브라우저에 불러왔어요.`), 300); }
+  return map;
+}
 function load() {
   let raw = null; try { raw = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch (e) { }
   if (!raw || !raw.worlds || !raw.worlds.length) return false;
@@ -137,12 +169,7 @@ function load() {
   const ordered = []; const pending = [...raw.worlds];
   while (pending.length) { const k = pending.findIndex(r => !r.parentId || map[r.parentId]); if (k < 0) break; const r = pending.splice(k, 1)[0]; map[r.id] = r; ordered.push(r); }
   for (const r of ordered) {
-    const parent = r.parentId ? byId(r.parentId) : null;
-    let w;
-    if (parent) { w = makeWorld({ pid: r.pid, name: r.name, parent, forkDay: r.forkDay, inputs: r.inputs, seeds: r.seeds, changed: r.changed }); for (const inp of w.inputs) if (inp.own && !inp.inherited && inp.day === r.forkDay) { const c = condOf(w, inp); w.log.push({ day: r.forkDay, text: `분기 조건: ${c.ba} · ${c.apply}일 차부터 적용`, kind: 'inp' }); } }
-    else w = makeWorld({ pid: r.pid, name: r.name, seeds: r.seeds, inputs: r.inputs, changed: r.changed });
-    w.id = r.id; w.created = r.created; w.edited = r.edited;
-    simulateTo(w, r.frontier); App.worlds.push(w);
+    App.worlds.push(buildWorld(r));
   }
   if (!App.worlds.length) return false;
   App.cur = raw.cur && byId(raw.cur) ? raw.cur : App.worlds[0].id;
@@ -185,7 +212,8 @@ function go() {
   const prev = route;
   route = VIEWS.includes(r) ? r : 'home';
   if (route !== 'home') thumbQ.length = 0; // 홈을 떠나면 남은 입체 썸네일 작업을 멈춘다(마지막 작업 뒤 공유 렌더러 해제)
-  // 공유 링크에 적힌 세계·화면을 우선 적용
+  // 공유 링크에 적힌 세계·화면을 우선 적용 (이 브라우저에 없는 세계는 링크의 레시피로 다시 계산)
+  if (q.get('r') && (route === 'lab' || route === 'analysis')) { const need = route === 'lab' ? [q.get('w')] : [q.get('a'), q.get('b')]; if (need.some(id => id && !byId(id))) { const m = importShared(q.get('r')); for (const k of ['w', 'a', 'b']) if (q.get(k) && m[q.get(k)]) q.set(k, m[q.get(k)]); } }
   if (route === 'lab' && q.get('w') && byId(q.get('w'))) {
     if (App.tour) endTour();
     App.cur = q.get('w'); App.viewDay = q.has('d') ? clamp(+q.get('d') || 0, 0, curW().state.day) : curW().state.day;
@@ -222,8 +250,8 @@ let urlT;
 function syncUrl() {
   clearTimeout(urlT); urlT = setTimeout(() => {
     let h = null;
-    if (route === 'lab' && curW() && !curW().demo) h = `#lab?w=${App.cur}&d=${App.viewDay}`;
-    if (route === 'analysis' && App.an.a && App.an.b && byId(App.an.a) && !byId(App.an.a).demo) h = `#analysis?a=${App.an.a}&b=${App.an.b}&d=${App.an.day}`;
+    if (route === 'lab' && curW() && !curW().demo) h = `#lab?w=${App.cur}&d=${App.viewDay}&r=${shareRecipe([App.cur])}`;
+    if (route === 'analysis' && App.an.a && App.an.b && byId(App.an.a) && !byId(App.an.a).demo) h = `#analysis?a=${App.an.a}&b=${App.an.b}&d=${App.an.day}&r=${shareRecipe([App.an.a, App.an.b])}`;
     if (h && location.hash !== h) history.replaceState(null, '', h);
   }, 250);
 }
@@ -284,7 +312,7 @@ function renderHome() {
   }
   runThumbQ();
   $$('[data-rep]', g).forEach(b => b.onclick = () => startTour('home', b.dataset.rep));
-  $$('[data-new]', g).forEach(b => b.onclick = () => { const pid = b.dataset.new; const w = makeWorld({ pid, name: `${PRESETS[pid].name} · 세계 ${userWorlds().filter(x => x.pid === pid).length + 1}` }); App.worlds.push(w); App.cur = w.id; App.viewDay = 0; App.labCam = null; autosave(); location.hash = '#lab'; });
+  $$('[data-new]', g).forEach(b => b.onclick = () => { const pid = b.dataset.new; const w = makeWorld({ pid, seed: 'bioverse-01', name: `${PRESETS[pid].name} · 세계 ${userWorlds().filter(x => x.pid === pid).length + 1}` }); /* 고정 시드: 같은 실험은 누구에게나 같은 결과(반복 실험은 분기 때 '새 시드') */ App.worlds.push(w); App.cur = w.id; App.viewDay = 0; App.labCam = null; autosave(); location.hash = '#lab'; });
   $('#ecoMini').hidden = !CATALOG_ECO.some(e => !e.live);
   $('#ecoMini').innerHTML = CATALOG_ECO.filter(e => !e.live).map(e => `<div class="m"><div class="bar" style="background:linear-gradient(90deg,${e.c[0]},${e.c[1]})"></div><b>${e.name}<span>${e.n}종 · 2차</span></b><span class="muted">${e.region} · ${e.topic}</span></div>`).join('');
   renderSaved();
@@ -785,6 +813,20 @@ function envPanel(w, st) {
   ${hist.length ? `<div class="sec"><h3>변경 기록 · ${App.viewDay}일 차 기준</h3><div class="sched">${hist.map(i => { const c = condOf(w, i), stt = status(i); return `<div class="it"><span>${esc(c.ba)}</span><span class="chip ${stt === '적용 중' ? 'on' : ''}" style="height:22px">${stt === '적용 중' ? '● ' : stt === '적용 예정' ? '○ ' : '– '}${stt}</span><span class="mono muted">${c.apply}일 차부터</span>${i.inherited ? '<small>원래 세계에서 이어받음</small>' : ''}</div>`; }).join('')}</div></div>` : ''}
   ${past || w.demo ? '' : `<div class="applybar"><span>${nPend ? `변경 ${nPend}개 · ${applyDay}일 차부터 적용` : '바꾼 값 없음'}</span><span style="display:flex;gap:6px"><button class="btn sm ghost" data-envreset ${nPend ? '' : 'disabled'}>되돌리기</button><button class="btn sm primary" data-envapply ${nPend ? '' : 'disabled'}>적용</button></span></div>`}`;
 }
+// 산불 예보: 같은 세계를 앞으로 돌려 본 낙엽층 건조도(결정론적 모델 결과). 젖은 날 발화하면 번지지 않는다는 걸 미리 보여 준다
+const fireFc = {};
+function fireOutlook(w, d) {
+  const key = w.id + '|' + App.viewDay + '|' + w.inputs.length + '|' + d.cx + ',' + d.cy;
+  if (!fireFc[key]) {
+    const st = cloneState(stateAt(w, App.viewDay)), out = {}, j = d.cy * N + d.cx;
+    while (st.day < Math.min(MAX_DAY, App.viewDay + 60)) { tick(st, w.inputs, seedAt(w, st.day + 1)); out[st.day] = [Math.min(1, Math.max(0, 0.65 * Math.min(1, (st.dryD || 0) / 6) + 0.35 * Math.min(1, Math.max(0, (38 - thetaOf(st, j)) / 18)))), st.w.P]; }
+    fireFc[key] = out;
+  }
+  const f = fireFc[key], v = f[d.start]; if (!v) return '';
+  const lv = v[1] > 10 ? ['#8AB6CF', `그날 비 ${fmt(v[1])} mm — 불이 붙자마자 꺼져요`] : v[0] >= 0.5 ? ['#e0905a', '연료가 말라 있어 잘 번져요'] : v[0] >= 0.25 ? ['#d8c27a', '보통 — 조금 번질 수 있어요'] : ['#9ab3a0', '연료가 젖어 있어 거의 번지지 않아요'];
+  let alt = null; if (v[0] < 0.5 || v[1] > 10) for (let k = d.start + 1; k <= d.start + 40 && f[k]; k++) if (f[k][0] >= 0.5 && f[k][1] <= 10) { alt = k; break; }
+  return `<div class="notice" style="margin-top:10px;font-size:12.5px"><b style="color:${lv[0]}">모델 예보 · ${d.start}일 차 낙엽층 건조도 ${Math.round(v[0] * 100)}%</b><br>${lv[1]}${alt ? `<br><button class="btn sm" data-fdry="${alt}" style="margin-top:6px">${alt}일 차(건조도 ${Math.round(f[alt][0] * 100)}%)로 바꾸기</button>` : ''}</div>`;
+}
 function eventsPanel(w, st) {
   const P = PRESETS[w.pid];
   const t = App.evType && P.events.includes(App.evType) ? App.evType : P.events[0]; App.evType = t;
@@ -803,7 +845,7 @@ function eventsPanel(w, st) {
   const status = i => App.viewDay < i.start ? '예약됨' : App.viewDay < i.start + i.dur ? '진행 중' : '종료';
   return `<div class="sec"><div class="eyebrow">사건</div><h2>사건 예약</h2>${App.viewDay < w.state.day ? `<div class="notice" style="margin-bottom:10px">${App.viewDay}일 차의 ${NOUN[w.pid]}${josa(NOUN[w.pid], '을', '를')} 보고 있어요. 이날부터 조건을 바꾸려면 새 세계를 만들어 주세요. 예약하면 이 날짜에서 갈라진 새 세계에 들어가요.</div>` : ''}<p class="muted" style="margin:2px 0 10px;font-size:13px">시점·기간·강도를 정해 충격이나 개입을 예약합니다. 실행되면 타임라인에 마커가 남습니다.</p>
   <div class="evlist">${P.events.map(k => `<button data-ev="${k}" class="${k === t ? 'on' : ''}"><span>${EVENTS[k].name}</span><small>#${String(EVENTS[k].no).padStart(2, '0')} ${EVENTS[k].cat}</small></button>`).join('')}</div>
-  <p style="font-size:13px;margin:12px 0 0">${E.desc}</p>
+  <p style="font-size:13px;margin:12px 0 0">${E.desc}</p>${t === 'fire' && w.pid === 'forest' ? fireOutlook(w, d) : ''}
   <div class="form"><label>시작일<div><input type="number" min="${App.viewDay + 1}" max="${MAX_DAY}" value="${d.start}" data-ef="start"> 일 차 <span class="muted">(${dateLabel(d.start)})</span></div></label>${E.fields.map(F).join('')}
   ${E.spatial ? `<label>위치<div><span class="mono">(${d.cx}, ${d.cy})</span><button class="btn sm" data-pick>지도에서 선택</button></div></label>` : `<label>대상<div class="muted">생태계 전체</div></label>`}
   <button class="btn event" data-evadd>${App.viewDay < w.state.day ? '분기해서 예약' : '사건 예약'}</button></div></div>
@@ -873,6 +915,7 @@ function bindSide(el, w) {
   };
   // events
   $$('[data-ev]', el).forEach(b => b.onclick = () => { App.evType = b.dataset.ev; App.evDraft = null; renderSide(); });
+  $$('[data-fdry]', el).forEach(b => b.onclick = () => { App.evDraft.start = +b.dataset.fdry; renderSide(); });
   $$('[data-ef]', el).forEach(i => i.onchange = () => { const k = i.dataset.ef; App.evDraft[k] = k === 'target' ? i.value : +i.value; const y = el.scrollTop; renderSide(); $('#side').scrollTop = y; });
   $$('input[type=range][data-ef]', el).forEach(i => i.oninput = () => { i.nextElementSibling.textContent = i.value + (i.dataset.ef === 'rate' ? '%' : ''); });
   const pk = $('[data-pick]', el); if (pk) pk.onclick = () => { App.picking = { cb: (x, y) => { App.evDraft.cx = x; App.evDraft.cy = y; renderSide(); toast(`위치 (${x}, ${y})를 선택했습니다.`); } }; updView(); };
@@ -1324,7 +1367,9 @@ function renderGuide() {
 // =================== LIBRARY ===================
 let libTab = 'eco';
 function renderLibrary() {
-  const tabs = [['eco', '생태계 12'], ['sp', '생물 100'], ['var', '환경 변수 30'], ['ev', '사건 40']];
+  const nE = Object.keys(PRESETS).length, nS = Object.keys(SPECIES).length, nV = LIVE_VAR_NOS.length, nEv = LIVE_EVENT_NOS.length;
+  const hh = $('#libHead'); if (hh) hh.textContent = `실험 가능 · 생태계 ${nE}종 · 생물 ${nS}종 · 환경 변수 ${nV}개 · 사건 ${nEv}종`;
+  const tabs = [['eco', `생태계 ${nE}`], ['sp', `생물 ${nS} / 목표 ${CATALOG_ECO.reduce((a, e) => a + e.sp.split(', ').length, 0)}`], ['var', `환경 변수 ${nV} / 목표 ${CATALOG_VARS.length}`], ['ev', `사건 ${nEv} / 목표 ${CATALOG_EVENTS.length}`]];
   $('#libTabs').innerHTML = tabs.map(([k, l]) => `<button class="chip ${libTab === k ? 'on' : ''}" data-lt="${k}">${l}</button>`).join('');
   $$('[data-lt]').forEach(b => b.onclick = () => { libTab = b.dataset.lt; renderLibrary(); });
   const st = live => `<span class="status ${live ? 'live' : 'next'}">${live ? 'LIVE' : '예정'}</span>`;

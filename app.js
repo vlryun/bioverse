@@ -473,7 +473,7 @@ function mapGestures(el, o) {
   const xy = (x, y) => { const r = el.getBoundingClientRect(); return [(x - r.left) * el.width / r.width, (y - r.top) * el.height / r.height]; };
   const begin = moved => { const p = [...pts.values()], v0 = o.get() ? { ...o.get() } : null;
     g = p.length >= 2 ? { pinch: true, d0: Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) || 1, v: v0, m: xy((p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2), moved: true } : p.length ? { x: p[0][0], y: p[0][1], v: v0, moved } : null; };
-  el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); begin(pts.size > 1); });
+  el.addEventListener('pointerdown', e => { try { el.setPointerCapture(e.pointerId); } catch (_) { } pts.set(e.pointerId, [e.clientX, e.clientY]); begin(pts.size > 1); });
   el.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId) || !g) return; pts.set(e.pointerId, [e.clientX, e.clientY]); const tf = o.tf(); if (!tf) return;
     if (g.pinch && pts.size >= 2) { const p = [...pts.values()], d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); o.set(zoomView(g.v, tf, g.d0 / d, g.m[0], g.m[1])); return; }

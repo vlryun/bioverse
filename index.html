@@ -79,10 +79,13 @@ input[type=number] { font-family: var(--f-mono); width: 90px; }
 .hero h1 { font-family: var(--f-brand); font-weight: 800; font-size: clamp(44px, 6vw, 84px); line-height: .92; letter-spacing: -.015em; margin: 10px 0 0; color: #F5F2E8; }
 .hero h1 span { display: block; font-family: var(--f-body); font-size: clamp(16px, 1.55vw, 22px); line-height: 1.25; letter-spacing: .04em; font-weight: 600; color: #E0E6DE; margin-top: 8px; text-transform: lowercase; }
 .hero .slogan { font-family: var(--f-brand); font-size: clamp(15px, 1.3vw, 19px); line-height: 1.3; font-weight: 500; color: #C4DCC5; letter-spacing: .03em; margin: 14px 0 0; }
-.hero-copy .eyebrow { color: #C9CFC6; }
+.hero-copy .hq { font-family: var(--f-display); font-size: clamp(19px, 1.9vw, 26px); line-height: 1.35; font-weight: 600; color: #F5F2E8; max-width: 22em; margin: 26px 0 14px; text-wrap: balance; word-break: keep-all; }
+.hero-copy .ctas { pointer-events: auto; }
+.hero-copy .hnote { font-size: 13px; color: #B9C4BB; margin: 10px 0 0; max-width: 36em; }
+.hero-copy .hnote:empty { display: none; }
 /* 글자 뒤 숲색 그늘: 글자 쪽이 가장 짙고 숲 쪽으로 사라진다. 클릭·드래그는 그대로 3D로 간다 */
 .hero-stage::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
-  background: radial-gradient(ellipse 62% 72% at 0% 0%, rgba(16,25,21,.9) 0%, rgba(16,25,21,.84) 34%, rgba(16,25,21,.6) 58%, rgba(16,25,21,.24) 80%, rgba(16,25,21,0) 100%),
+  background: radial-gradient(ellipse 70% 92% at 0% 0%, rgba(16,25,21,.9) 0%, rgba(16,25,21,.84) 38%, rgba(16,25,21,.6) 60%, rgba(16,25,21,.24) 80%, rgba(16,25,21,0) 100%),
               linear-gradient(90deg, rgba(16,25,21,.28) 0%, rgba(16,25,21,0) 45%); }
 .hero .lead { font-size: 22px; font-weight: 600; margin: 0 0 10px; text-wrap: balance; }
 .hero p.desc { color: var(--muted); max-width: 52ch; margin: 0 0 22px; }
@@ -112,6 +115,14 @@ section.block .sub { color: var(--muted); margin: 0 0 22px; max-width: 70ch; }
 .eco .reg { font-size: 13px; color: var(--muted); }
 .eco .q { font-size: 14px; border-left: 2px solid var(--event); padding-left: 10px; color: var(--text); }
 .eco .sps { display: flex; flex-wrap: wrap; gap: 6px; }
+.eco .q { font-size: 15px; line-height: 1.45; }
+.eco details { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; margin-top: auto; }
+.eco details summary { cursor: pointer; } .eco details[open] summary { margin-bottom: 8px; }
+.eco details .sps { margin-top: 8px; }
+.g-flow { padding: 28px 0 8px; } .g-flow h2 { font-family: var(--f-display); font-size: 22px; margin: 4px 0 8px; } .g-flow .sub { color: var(--muted); margin: 0 0 16px; max-width: 70ch; }
+.nextbox { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; border: 1px solid var(--accent); background: rgba(143,186,158,.07); border-radius: var(--r); padding: 12px 16px; margin: 12px 0; }
+.nextbox b { font-weight: 600; font-size: 15px; } .nextbox .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.kn .v .u { font-size: 13px; } .kn .split { font-size: 13px; color: var(--muted); margin-top: 4px; }
 .eco .row { display: flex; gap: 8px; margin-top: auto; padding-top: 6px; flex-wrap: wrap; }
 .eco-mini { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 16px; }
 .eco-mini .m { border: 1px dashed var(--line-2); border-radius: var(--r-s); padding: 10px 12px; font-size: 13px; min-width: 0; }
@@ -329,7 +340,7 @@ details.adv > summary:hover { color: var(--text); }
 #labMap { touch-action: none; cursor: grab; }
 .glnote { background: rgba(16,25,21,.9); border: 1px solid var(--line-2); border-radius: var(--r-s); padding: 6px 10px; font-size: 12.5px; color: var(--muted); max-width: 280px; }
 .coach { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(460px, calc(100% - 24px)); z-index: 6; background: rgba(28,41,35,.97); border: 1px solid var(--event); border-radius: 12px; padding: 14px 16px; box-shadow: 0 14px 40px rgba(0,0,0,.45); }
-.coach .ck, .tourbar .ck { font-family: var(--f-mono); font-size: 11.5px; letter-spacing: .08em; color: var(--event); }
+.coach .ck, .tourbar .ck, .nextbox .ck { font-family: var(--f-mono); font-size: 11.5px; letter-spacing: .08em; color: var(--event); }
 .coach h3 { margin: 4px 0 4px; font-family: var(--f-display); font-size: 18px; }
 .coach p { margin: 0; font-size: 14px; color: var(--muted); } .coach p b { color: var(--text); font-weight: 600; }
 .coach .acts { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
@@ -451,7 +462,10 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
   .ov.tc { width: calc(100% - 24px); top: 194px; } .ansay { font-size: 17px; }
   .hero-stage { height: 68vh; min-height: 420px; }
   .hero-copy { left: 16px; right: 16px; top: 14px; }
-  .hero-stage::before { background: linear-gradient(180deg, rgba(16,25,21,.92) 0%, rgba(16,25,21,.84) 30%, rgba(16,25,21,.5) 46%, rgba(16,25,21,.16) 58%, rgba(16,25,21,0) 68%); }
+  .hero-stage::before { background: linear-gradient(180deg, rgba(16,25,21,.92) 0%, rgba(16,25,21,.86) 52%, rgba(16,25,21,.5) 66%, rgba(16,25,21,.16) 76%, rgba(16,25,21,0) 84%); }
+  .hero-stage { height: calc(100svh - 84px); min-height: 560px; max-height: 760px; }
+  .hero-copy .hq { margin: 18px 0 12px; }
+  .hero-copy .ctas .btn { flex: 1 1 auto; }
   .hero-text { grid-template-columns: minmax(0, 1fr); } .hero-text .ctas { grid-column: 1; grid-row: auto; }
   .stage-q { display: none; }
   .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -500,39 +514,25 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
     </header>
     <div class="hero">
       <div class="hero-stage" id="heroStage">
-        <canvas id="heroCanvas" aria-label="온대 산림 3D 디오라마. 능선, 계곡, 계류와 웅덩이, 지형 단면"></canvas>
+        <canvas id="heroCanvas" aria-label="산호초 3D 디오라마. 얕은 초원, 산호 군락, 깊은 사면"></canvas>
         <div class="tags" id="heroTags"></div>
         <div class="hero-copy">
-          <div class="eyebrow">Ecosystem time machine · 1차 공개</div>
           <h1>BIOVERSE<span>multiverse of life</span></h1>
           <div class="slogan">explore the unseen</div>
+          <p class="hq">해양 열파가 길어지면, 산호초의 어디부터 하얘질까?</p>
+          <div class="ctas" id="heroCtas"></div>
+          <p class="hnote" id="heroNote"></p>
         </div>
-        <div class="stage-q"><b>지금 장면 · 온대 산림</b><span id="heroInfo">5월 1일</span></div>
-        <div class="stage-tag"><span class="chip" id="heroCount">동물 120개체</span><span class="chip">드래그로 회전</span></div>
-      </div>
-      <div class="hero-text">
-        <p class="lead">같은 생태계에서 다른 미래를 관찰하다</p>
-        <p class="desc">생태계 조건을 바꾸고, 과거 시점으로 돌아가 다른 선택을 하고, 두 세계가 갈라지는 과정을 같은 카메라로 비교합니다. 온대 산림에서 30일 차부터 비가 40% 덜 내리면 계곡 웅덩이의 어느 물가부터 바닥이 드러날까요?</p>
-        <div class="ctas" id="heroCtas"></div>
+        <div class="stage-q"><b>지금 장면 · 산호초</b><span id="heroInfo">5월 1일</span></div>
+        <div class="stage-tag"><span class="chip">드래그로 회전</span></div>
       </div>
     </div>
 
-    <section class="block">
-      <div class="eyebrow">탐구 흐름</div>
-      <h2>관찰하고, 되돌리고, 갈라서, 비교한다</h2>
-      <p class="sub">생태계 변화는 여러 조건이 동시에 움직인 결과입니다. BIOVERSE의 시간 이동은 같은 출발 상태에서 조건 하나만 바꾼 실험을 가능하게 합니다. 가능세계는 그 조건을 준 뒤 시뮬레이션이 계산한 하나의 경로입니다.</p>
-      <div class="flow">
-        <div class="st"><div class="k">01</div><h3>WORLD</h3><p>생태계와 생물을 관찰하고 환경 조건과 사건을 설정합니다. 생물을 누르면 개체 ID, 에너지, 행동과 이동 기록이 보입니다.</p></div>
-        <div class="st"><div class="k">02</div><h3>TIME</h3><p>1일 단위로 재생합니다. 10일마다 전체 스냅샷을 남기고, 과거 날짜는 스냅샷에서 입력을 다시 재생해 복원합니다.</p></div>
-        <div class="st"><div class="k">03</div><h3>FORK</h3><p>타임라인의 한 시점에서 "여기서 세계 만들기"를 누르면 그때의 전체 상태와 예약 사건을 이어받은 새 세계가 생깁니다.</p></div>
-        <div class="st"><div class="k">04</div><h3>ANALYSIS</h3><p>두 세계를 같은 날짜와 같은 카메라로 나란히 놓고, 강수 → 토양 수분 → 식생 → 먹이 순서로 무엇이 먼저 갈라졌는지 확인합니다.</p></div>
-      </div>
-    </section>
 
     <section class="block" id="ecoSec">
-      <div class="eyebrow">생태계 선택</div>
-      <h2>생태계 12종 · 생물 65종</h2>
-      <p class="sub">생태계마다 대표 실험이 하나씩 있습니다. <b>대표 실험</b>은 정해진 날에 조건을 바꾼 세계를 만들어 같은 날짜로 비교하고, <b>자유 실험</b>은 빈 세계에서 직접 조건을 고릅니다. 각 프리셋은 특정 지역을 모티프로 한 가상 구역입니다. 32 × 32 격자(격자 1칸 ≈ 1 ha)에 지형, 생물 구성, 초기 자원, 계절이 함께 로드되고 시작일은 5월 1일입니다.</p>
+      <div class="eyebrow">생태계 선택 · 12종</div>
+      <h2>어떤 실험을 해 볼까요?</h2>
+      <p class="sub">버튼을 누르면 조건 하나만 바꾼 세계를 만들어 원래 세계와 같은 날짜로 비교해요. <b>자유 실험</b>은 같은 생태계에서 조건을 직접 고릅니다. 예시 실험은 전용 세계에서 진행되어 내 세계에는 영향이 없어요.</p>
       <div class="eco-grid" id="ecoGrid"></div>
       <div class="eco-mini" id="ecoMini"></div>
     </section>
@@ -638,6 +638,17 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
         </ol>
         <p class="muted g-note">예시 실험은 전용 세계에서 진행돼요. 내가 만든 세계와 저장 기록에는 영향을 주지 않아요.</p>
       </section>
+      <section class="g-flow" aria-labelledby="gFlowH">
+      <div class="eyebrow">탐구 흐름</div>
+      <h2 id="gFlowH">관찰하고, 되돌리고, 갈라서, 비교한다</h2>
+      <p class="sub">생태계 변화는 여러 조건이 동시에 움직인 결과입니다. BIOVERSE의 시간 이동은 같은 출발 상태에서 조건 하나만 바꾼 실험을 가능하게 합니다. 가능세계는 그 조건을 준 뒤 시뮬레이션이 계산한 하나의 경로입니다.</p>
+      <div class="flow">
+        <div class="st"><div class="k">01</div><h3>WORLD</h3><p>생태계와 생물을 관찰하고 환경 조건과 사건을 설정합니다. 생물을 누르면 개체 ID, 에너지, 행동과 이동 기록이 보입니다.</p></div>
+        <div class="st"><div class="k">02</div><h3>TIME</h3><p>1일 단위로 재생합니다. 10일마다 전체 스냅샷을 남기고, 과거 날짜는 스냅샷에서 입력을 다시 재생해 복원합니다.</p></div>
+        <div class="st"><div class="k">03</div><h3>FORK</h3><p>타임라인의 한 시점에서 "여기서 세계 만들기"를 누르면 그때의 전체 상태와 예약 사건을 이어받은 새 세계가 생깁니다.</p></div>
+        <div class="st"><div class="k">04</div><h3>ANALYSIS</h3><p>두 세계를 같은 날짜와 같은 카메라로 나란히 놓고, 강수 → 토양 수분 → 식생 → 먹이 순서로 무엇이 먼저 갈라졌는지 확인합니다.</p></div>
+      </div>
+    </section>
       <section class="g-faq" aria-labelledby="gFaqH">
         <h2 id="gFaqH">자주 묻는 질문</h2>
         <details><summary>숲을 어떻게 살펴보나요?</summary><div class="ans"><p>숲의 생물을 선택하면 이름과 현재 상태를 볼 수 있어요. 환경 메뉴에서는 비나 기온을 바꿀 수 있어요.</p><button class="btn sm" data-g="look">숲 둘러보기</button></div></details>

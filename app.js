@@ -292,13 +292,26 @@ function loop(now) {
 
 // =================== HOME ===================
 let heroW = null, heroAcc = 0;
+// 첫 화면: 산호초 기준 세계를 대표 실험의 분기일(60일 차)부터 보여 준다 (화면용 상태 · 저장하지 않음)
+const HERO_PID = 'coral';
+function heroStart() { const st = createState(HERO_PID, 'hero-01'); while (st.day < 60) tick(st, [], 'hero-01'); return st; }
+// 대표 실험 버튼 문구: 실제로 바꾸는 조건을 동사로
+const REP_CTA = { forest: '비를 40% 줄여보기', wetland: '상류 유입수를 60% 줄여보기', lake: '인 유입을 2.5배로 늘려보기', rainforest: '범람을 1.6배 높여보기', savanna: '건기를 30일 늘려보기', desert: '폭염을 18일로 늘려보기', tundra: '해빙을 14일 앞당겨보기', taiga: '적설을 25일 늘려보기', grassland: '방목을 2.5배로 늘려보기', alpine: '기온을 3 °C 올려보기', coral: '열파를 30일로 늘려보기', island: '연결 통로를 막아보기' };
+const repCta = pid => REP_CTA[pid] || PRESETS[pid].rep.label;
+// 자유 실험: 같은 생태계의 손대지 않은 빈 세계가 있으면 그걸 다시 열고, 없으면 새로 만든다
+function openFree(pid, tool) {
+  let w = userWorlds().filter(x => x.pid === pid && !x.parentId && !x.inputs.length && !App.worlds.some(y => y.parentId === x.id)).pop();
+  if (!w) { w = makeWorld({ pid, seed: 'bioverse-01', name: `${PRESETS[pid].name} · 세계 ${userWorlds().filter(x => x.pid === pid).length + 1}` }); /* 고정 시드: 같은 실험은 누구에게나 같은 결과(반복 실험은 분기 때 '새 시드') */ App.worlds.push(w); }
+  App.cur = w.id; App.viewDay = w.state.day; App.labCam = null; if (tool) { App.tool = tool; App.panelOpen = true; } autosave(); location.hash = '#lab';
+}
 function renderHome() {
   $('#mver').textContent = MODEL_VERSION;
   const c = $('#heroCanvas');
-  heroW = { st: createState('forest', 'hero-01'), inputs: [] };
-  const s = mkScene('hero', c, 'forest', { zoom: 1.12, shiftX: 0.1, maxPolar: 1.2 });
+  heroW = { st: heroStart(), inputs: [] };
+  const s = mkScene('hero', c, 'coral', { zoom: 1.12, shiftX: 0.1, maxPolar: 1.2 });
   if (s) { s.setState(heroW.st); if (s.controls) { s.controls.autoRotate = !RM; s.controls.autoRotateSpeed = 0.6; s.controls.enableZoom = false; } }
   else drawFallback(c, heroW.st);
+  $('.stage-tag').hidden = !s; // 지도 대체 화면에서는 회전 안내를 숨긴다
   heroInfo(); heroCtas();
   // ecosystems
   const g = $('#ecoGrid'); g.innerHTML = '';
@@ -306,13 +319,13 @@ function renderHome() {
     const P = PRESETS[pid];
     const sps = P.species.map(k => `<span class="chip"><i style="background:${SPECIES[k].color}"></i>${SPECIES[k].name}</span>`).join('');
     const el = document.createElement('article'); el.className = 'eco';
-    el.innerHTML = `<div class="thumb"><canvas width="480" height="300"></canvas></div><div class="body"><h3>${P.name}<small>${P.en.toUpperCase()}</small></h3><div class="reg">${P.region} · ${P.terrain}</div><div class="q">${P.question}</div><div class="muted" style="font-size:13.5px">${P.blurb}</div><div class="sps">${sps}</div><div class="row"><button class="btn primary sm" data-rep="${pid}">대표 실험 · ${P.rep.label}</button><button class="btn sm" data-new="${pid}">자유 실험</button></div><div class="muted" style="font-size:12.5px">${P.theme} · ${P.rep.fork}일 차 분기 → ${P.rep.obs}일 차 비교</div></div>`;
+    el.innerHTML = `<div class="thumb"><canvas width="480" height="300"></canvas></div><div class="body"><h3>${P.name}</h3><div class="q">${P.question}</div><div class="row"><button class="btn primary sm" data-rep="${pid}">${repCta(pid)}</button><button class="btn sm" data-new="${pid}">자유 실험</button></div><details><summary>지역 · 생물 ${P.species.length}종 · 실험 설명</summary><div>${P.region} · ${P.terrain}</div><div style="margin-top:6px">${P.blurb}</div><div style="margin-top:6px">${P.theme} · ${P.rep.fork}일 차에 갈라서 ${P.rep.obs}일 차에 비교</div><div class="sps">${sps}</div></details></div>`;
     g.appendChild(el);
     const cv = $('canvas', el); const thumbSt = () => { const st = createState(pid, 'thumb'); for (let k = 0; k < (P.rep.obs || 40); k++) tick(st, [], 'thumb'); return st; }; drawThumbMap(cv, pid, thumbSt); if (!App.noGL && Diorama) thumbQ.push([cv, pid]);
   }
   runThumbQ();
   $$('[data-rep]', g).forEach(b => b.onclick = () => startTour('home', b.dataset.rep));
-  $$('[data-new]', g).forEach(b => b.onclick = () => { const pid = b.dataset.new; const w = makeWorld({ pid, seed: 'bioverse-01', name: `${PRESETS[pid].name} · 세계 ${userWorlds().filter(x => x.pid === pid).length + 1}` }); /* 고정 시드: 같은 실험은 누구에게나 같은 결과(반복 실험은 분기 때 '새 시드') */ App.worlds.push(w); App.cur = w.id; App.viewDay = 0; App.labCam = null; autosave(); location.hash = '#lab'; });
+  $$('[data-new]', g).forEach(b => b.onclick = () => openFree(b.dataset.new));
   $('#ecoMini').hidden = !CATALOG_ECO.some(e => !e.live);
   $('#ecoMini').innerHTML = CATALOG_ECO.filter(e => !e.live).map(e => `<div class="m"><div class="bar" style="background:linear-gradient(90deg,${e.c[0]},${e.c[1]})"></div><b>${e.name}<span>${e.n}종 · 2차</span></b><span class="muted">${e.region} · ${e.topic}</span></div>`).join('');
   renderSaved();
@@ -320,11 +333,10 @@ function renderHome() {
 // 처음 온 사용자: 1분 실험이 주 버튼 · 돌아온 사용자: 마지막 세계와 날짜로 이어서
 function heroCtas() {
   const u = userCtx(), w = byId(u.cur), back = App.returning && w && !w.demo;
-  $('#heroCtas').innerHTML = back
-    ? `<button class="btn primary" id="ctaResume">이어서 실험하기 · ${esc(w.name)} ${clamp(u.viewDay, 0, w.state.day)}일 차</button><button class="btn" id="ctaTour">1분 실험 시작</button><a class="btn ghost" href="#guide">가이드</a>`
-    : `<button class="btn primary" id="ctaTour">1분 실험 시작</button><button class="btn" id="ctaFree">자유 실험</button><a class="btn ghost" href="#guide">가이드</a>`;
-  $('#ctaTour').onclick = () => startTour('home', 'forest');
-  if ($('#ctaFree')) $('#ctaFree').onclick = () => { location.hash = '#lab'; };
+  $('#heroCtas').innerHTML = `<button class="btn primary lg" id="ctaTour">산호초 실험 해보기</button><button class="btn lg" id="ctaPick">다른 생태계 고르기</button>`;
+  $('#heroNote').innerHTML = back ? `<button class="btn sm ghost" id="ctaResume">이어서 실험하기 · ${esc(w.name)} ${clamp(u.viewDay, 0, w.state.day)}일 차</button>` : '';
+  $('#ctaTour').onclick = () => startTour('home', HERO_PID);
+  $('#ctaPick').onclick = () => $('#ecoSec').scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'start' });
   if ($('#ctaResume')) $('#ctaResume').onclick = () => { location.hash = '#lab'; };
 }
 const thumbCache = {}, thumbQ = [];
@@ -345,13 +357,12 @@ function drawThumbMap(cv, pid, mk) { if (!drawMap) return; if (!thumbMapCache[pi
 function drawFallback(cv, st) { if (cv && !cv.getContext('2d')) { const c2 = cv.cloneNode(false); cv.replaceWith(c2); cv = c2; } if (drawMap) { cv.width = cv.clientWidth * 1.5 || 300; cv.height = cv.clientHeight * 1.5 || 200; drawMap(cv, st); } }
 function heroInfo() {
   const st = heroW.st, m = metricsOf(st);
-  $('#heroInfo').textContent = `온대 산림 · ${dateLabel(st.day)} (${st.day}일 차) · 토양 수분 ${fmt(m.soil)} vol% · 기온 ${fmt(st.w.T)} °C`;
-  $('#heroCount').textContent = `동물 ${st.agents.length}개체`;
+  $('#heroInfo').textContent = `${dateLabel(st.day)} (${st.day}일 차) · 수온 ${fmt(st.sst)} °C · 정상 산호 피복 ${fmt(m.healthy)}%`;
 }
 function homeLoop(dt, t) {
   const s = scenes.hero; if (!heroW) return;
   heroAcc += dt * (RM ? 0 : 1.4);
-  if (heroAcc >= 1) { heroAcc = 0; if (heroW.st.day >= 150) heroW.st = createState('forest', 'hero-01'); tick(heroW.st, [], 'hero-01'); if (s) s.setState(heroW.st); heroInfo(); }
+  if (heroAcc >= 1) { heroAcc = 0; if (heroW.st.day >= 150) heroW.st = heroStart(); tick(heroW.st, [], 'hero-01'); if (s) s.setState(heroW.st); heroInfo(); }
   if (s) s.frame(RM ? 1 : heroAcc, t);
 }
 function renderSaved() {
@@ -1072,8 +1083,9 @@ function enterAnalysis() {
   const conds = [...fork.own.map(i => condOf(B, i)), ...fork.onlyA.map(i => ({ ba: 'A만: ' + condOf(A, i).ba, apply: condOf(A, i).apply }))];
   const condTxt = conds.length ? conds.map(c => `${c.apply}일 차부터 ${c.ba}`).join(' · ') : (fork.diffs.includes('시드 다름') ? '조건은 같고 우연(시드)만 다름' : '조건 차이 없음');
   const mine = App.tour && App.tour.prev ? byId(App.tour.prev.cur) : null;
-  const tourbar = A.demo ? `<div class="tourbar"><div><div class="ck">1분 실험 · 비교</div><b>‘${esc(A.name)}’와 ‘${esc(B.name)}’를 같은 날짜·같은 각도로 보고 있어요.</b></div><div class="acts"><button class="btn primary" id="tbMine">${mine && !mine.demo ? `내 세계 ‘${esc(mine.name)}’에서 직접 조건 바꿔보기` : '내 세계에서 직접 조건 바꿔보기'}</button><button class="btn sm ghost" id="tbAgain">처음부터 다시</button></div></div>` : '';
-  $('#abody').innerHTML = `${tourbar}
+  const mineW = A.demo ? (mine && !mine.demo ? mine : byId(userCtx().cur)) : null, mineOk = mineW && !mineW.demo;
+  const nextbox = A.demo ? `<div class="nextbox"><div><div class="ck" style="color:var(--accent)">예시 실험 끝 · 다음 단계</div><b>이번엔 ${P.name}에서 조건을 직접 골라 보세요.</b></div><div class="acts"><button class="btn primary" id="tbFree">${P.name}에서 직접 실험하기</button>${mineOk ? `<button class="btn" id="tbMine">내 ${NOUN[mineW.pid]} 실험으로 돌아가기</button>` : ''}<button class="btn sm ghost" id="tbAgain">처음부터 다시</button></div></div>` : '';
+  $('#abody').innerHTML = `
   <div class="anhead" aria-label="비교 요약"><span class="tagA">A</span><span class="w">${esc(A.name)}</span><span class="vs muted">↔</span><span class="tagB">B</span><span class="w">${esc(B.name)}</span><span class="c">· <b class="mono" id="anHeadDay"></b> 비교 · ${fork.day}일 차 분기 · ${esc(condTxt)}</span></div>
   <div class="anctl">
     <button class="btn sm" id="anPlay">재생</button>
@@ -1093,13 +1105,15 @@ function enterAnalysis() {
   <div class="keynums" id="keyNums"></div>
   <div class="card2"><h3><span>${METRICS[App.an.focus].name} <span class="muted" style="font-size:12px">${METRICS[App.an.focus].unit}</span></span><span class="legendA"><span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--a)" stroke-width="2"/></svg>A ${esc(A.name)}</span><span><svg viewBox="0 0 26 8"><line x1="0" y1="4" x2="26" y2="4" stroke="var(--b)" stroke-width="2" stroke-dasharray="5 3"/></svg>B ${esc(B.name)}</span></span></h3>
   <div class="charts" id="focusChart"></div><p class="muted" style="font-size:12.5px;margin:6px 0 0">그래프를 누르면 두 지도와 숫자가 같은 날짜로 함께 이동해요. 세로 점선은 ${fork.day}일 차 분기, 금색 띠는 분기 이후 공통 기록 구간이에요. <span class="seg" role="group" aria-label="그래프 가로축" style="display:inline-flex;vertical-align:middle;margin-left:4px"><button data-al="abs" class="${App.an.align === 'abs' ? 'on' : ''}">날짜</button><button data-al="since" class="${App.an.align === 'since' ? 'on' : ''}">분기 후 경과일</button></span></p></div>
+  ${nextbox}
   <details class="more card2"><summary>변화 경로와 결과 설명</summary><p class="sentence" id="sentence" style="margin-top:10px"></p><div class="chain" id="chain"></div><p class="muted" style="font-size:12.5px;margin:10px 0 0" id="scope"></p></details>
   <details class="more card2"><summary>다른 지표 그래프</summary><div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 12px" id="mChips"></div><div class="charts" id="charts"></div></details>
   <details class="more card2" id="logBox"><summary>근거 로그 · 비교 날짜 ±5일</summary><ul class="log" id="anLog" style="margin-top:10px"></ul></details>
   <details class="more card2"><summary>시드 반복 실행</summary><div style="margin-top:10px"><button class="btn sm" id="seedRun">시드 5개로 실행</button><div id="seedOut" class="muted" style="font-size:13px;margin-top:8px">같은 조건을 시드 5개로 다시 계산해 B−A 차이의 중앙값과 범위를 보여줍니다. 한 번의 실행에서 보인 차이가 우연인지 확인할 때 씁니다.</div></div></details>`;
   $$('[data-al]').forEach(b => b.onclick = () => { App.an.align = b.dataset.al; drawCharts(); $$('[data-al]').forEach(x => x.classList.toggle('on', x === b)); });
   if (A.demo) {
-    $('#tbMine').onclick = () => { App.labReturn = null; endTour(); App.tool = 'env'; App.panelOpen = true; location.hash = '#lab'; };
+    $('#tbFree').onclick = () => { App.labReturn = null; const pid = A.pid; endTour(); openFree(pid, 'env'); };
+    if ($('#tbMine')) $('#tbMine').onclick = () => { App.labReturn = null; const id = mineW.id, vd = mine && mine.id === id ? null : clamp(userCtx().viewDay, 0, mineW.state.day); endTour(); App.cur = id; if (vd != null) App.viewDay = vd; location.hash = '#lab'; };
     $('#tbAgain').onclick = () => startTour(App.tour ? App.tour.from : 'guide');
   }
   const back = $('#anBack'); if (back) { const r = App.labReturn && byId(App.labReturn.cur); back.textContent = A.demo ? '1분 실험 나가기' : r ? `실험실로 · ${r.name} ${App.labReturn.viewDay}일 차` : '실험실로'; back.onclick = A.demo ? (e => { e.preventDefault(); exitTour(); }) : null; }
@@ -1193,21 +1207,37 @@ function setAnDay(d) {
   if (A.id === B.id) t = '같은 세계를 A와 B로 골랐어요. B에서 다른 세계를 고르세요.';
   else if (d <= f.day) t = `${d}일 차는 분기(${f.day}일 차) 전이라 두 세계가 같아요. 날짜를 ${f.day + 1}일 차 뒤로 옮겨 보세요.`;
   else if (fireN(sa) + '' !== fireN(sb) + '') { const [a1, a2] = fireN(sa), [b1, b2] = fireN(sb); t = `‘${B.name}’ — 오늘 타는 칸 ${b1}, 불탄 자리 ${b2}칸 (A는 ${a1} · ${a2}칸)${df.exposed ? ` · ${KT.lost} ${df.exposed}칸` : ''}`; }
-  else if (df.exposed && df.flooded) t = `‘${B.name}’ — ${KT.lost} ${df.exposed}칸, ${KT.gained} ${df.flooded}칸이에요.`;
-  else if (df.exposed) t = `‘${B.name}’ — ${KT.lost}${josa(KT.lost, '이', '가')} ${df.exposed}칸이에요.`;
-  else if (df.flooded) t = `‘${B.name}’ — ${KT.gained}${josa(KT.gained, '이', '가')} ${df.flooded}칸이에요.`;
-  else t = `이날은 지도에서 ${KT.has} 위치 차이가 없어요. 아래 수치로 차이를 확인하세요.`;
+  else if (df.wetA !== df.wetB) t = `${bWho(B)} ${KT.has}${josa(KT.has, '이', '가')} ${df.wetA}칸에서 ${df.wetB}칸으로 ${df.wetB < df.wetA ? '줄었어요' : '늘었어요'}.`;
+  else if (df.exposed || df.flooded) t = `${KT.has}${josa(KT.has, '은', '는')} 두 세계 모두 ${df.wetA}칸이지만, 위치가 ${df.exposed + df.flooded}칸 달라요.`;
+  else t = `이날은 두 세계의 ${KT.has}${josa(KT.has, '이', '가')} ${df.wetA}칸으로 같아요. 아래 수치로 차이를 확인하세요.`;
   say.textContent = `${d}일 차 · ${t}`; say.classList.toggle('none', !(df.exposed || df.flooded || fireN(sa) + '' !== fireN(sb) + '') || d <= f.day);
   // 4 · 핵심 숫자: '드러난 물가'(A 물 → B 마른 땅)와 '수면 면적 차이'(B − A)는 따로 센다
   const k = App.an.focus, M = METRICS[k], va = seriesOf(A, k)[d], vb = seriesOf(B, k)[d];
-  const dv = va != null && vb != null ? vb - va : null, pct = dv != null && va ? dv / Math.abs(va) * 100 : null, dw = df.wetB - df.wetA;
+  const dw = df.wetB - df.wetA, pu = isPctUnit(M), sp = A.pid === 'coral' ? coralSplit(sb, df) : null;
   $('#keyNums').innerHTML = `<div class="kn"><div class="l">${KT.has} · 칸 수</div><div class="v mono"><span class="a">A ${df.wetA}칸</span><span class="ar">→</span><span class="b">B ${df.wetB}칸</span><small>${dw === 0 ? '차이 없음' : `B−A ${dw > 0 ? '+' : '−'}${Math.abs(dw)}칸`}</small></div></div>
-  <div class="kn"><div class="l"><i class="lg-ex"></i>${KT.lost} · A에만 ${KT.has}</div><div class="v mono">${df.exposed}칸${df.flooded ? `<small>${KT.gained} ${df.flooded}칸</small>` : ''}</div>${df.exposed || df.flooded ? `<button class="btn sm" id="dfBtn">지도에서 위치 강조</button>` : ''}</div>
-  ${k === 'water' ? '' : `<div class="kn"><div class="l">${M.name}</div><div class="v mono"><span class="a">A ${fmt(va, M.fmt)}</span><span class="ar">→</span><span class="b">B ${fmt(vb, M.fmt)}</span><small>${M.unit} · B−A ${dv == null ? '—' : (dv > 0 ? '+' : '') + fmt(dv, M.fmt)}${pct != null && isFinite(pct) ? ` (${pct > 0 ? '+' : ''}${pct.toFixed(0)}%)` : ''}</small></div></div>`}`;
+  <div class="kn"><div class="l"><i class="lg-ex"></i>${KT.lost} · A에만 ${KT.has}</div><div class="v mono">${df.exposed}칸${df.flooded ? `<small>${KT.gained} ${df.flooded}칸</small>` : ''}</div>${sp && df.exposed ? `<div class="split">B에서 백화 ${sp.bl}칸 · 소실 ${sp.dead}칸</div>` : ''}${df.exposed || df.flooded ? `<button class="btn sm" id="dfBtn">지도에서 위치 강조</button>` : ''}</div>
+  ${k === 'water' ? '' : `<div class="kn"><div class="l">${M.name}${pu ? '' : ` <span class="muted">${M.unit}</span>`}</div><div class="v mono"><span class="a">A ${fmt(va, M.fmt)}${pu ? '%' : ''}</span><span class="ar">→</span><span class="b">B ${fmt(vb, M.fmt)}${pu ? '%' : ''}</span><small>${dText(va, vb, M)}</small></div></div>`}`;
   const eb = $('#dfBtn'); if (eb) eb.onclick = emphDiff;
   $('#dA').textContent = `${d}일 차 · ${dateLabel(d)}`; $('#dB').textContent = `${d}일 차 · ${dateLabel(d)}`;
   $('#anDay').value = d; $('#anDayL').textContent = `${d}일 차 · ${dateLabel(d)}`; $('#anHeadDay').textContent = `${d}일 차`;
   updateCursor(); anLog(); syncUrl();
+}
+// 비율 지표(%)는 %p 차이로, 기준값이 0에 가까우면 상대 증감률을 쓰지 않는다
+const isPctUnit = M => /%$/.test(M.unit || '') && !/vol%/.test(M.unit || '');
+function dText(va, vb, M) {
+  if (va == null || vb == null) return '—';
+  const dv = vb - va, dg = M.fmt ?? 1; if (Math.abs(dv) < 0.5 * 10 ** -dg) return '차이 없음';
+  const pu = isPctUnit(M), s = (dv > 0 ? '+' : '−') + fmt(Math.abs(dv), dg) + (pu ? '%p' : ''), base = Math.max(Math.abs(va), Math.abs(vb));
+  const rel = !pu && Math.abs(va) >= 0.05 * base && Math.abs(va) > 1e-6 ? dv / Math.abs(va) * 100 : null;
+  return s + (rel != null && Math.abs(rel) < 1000 ? ` (${rel > 0 ? '+' : ''}${rel.toFixed(0)}%)` : '');
+}
+// B 쪽 이름: 예시 실험이면 "열파가 긴 세계", 아니면 ‘세계 이름’
+function bWho(B) { if (B.demo) { const r = REP(B.pid); if (r && r.name) return r.name.replace(new RegExp(NOUN[B.pid] + '$'), '세계').replace(/^\s+|\s+$/g, '') + '에서'; } return `‘${B.name}’에서`; }
+// 산호초: A에서 정상이던 군락이 B에서 백화 상태인지 소실 상태인지 (B 칸의 백화·소실 피복 중 큰 쪽)
+function coralSplit(sb, df) {
+  let bl = 0, dead = 0; const ks = Object.keys(sb.cov || {});
+  for (let i = 0; i < df.length; i++) if (df[i] === 1) { let b = 0, d = 0; for (const k of ks) { const c = sb.cov[k][i]; if (!(c > 0)) continue; b += c * sb.g[k + '_b'][i]; d += c * sb.g[k + '_d'][i]; } if (d > b) dead++; else bl++; }
+  return { bl, dead };
 }
 const fireN = st => st.fire ? [st.fire.reduce((a, v) => a + (v === 1), 0), st.fire.reduce((a, v) => a + (v === 2), 0)] : [0, 0];
 // 비교 초점: 위치가 있는 사건(산불·벌목·식재 등)이 있으면 그 자리, 없으면 숲의 물가
@@ -1316,8 +1346,8 @@ function updateCursor() {
   $$('#abody .chart .cur').forEach(l => { l.setAttribute('x1', x); l.setAttribute('x2', x); });
   $$('[data-rd]').forEach(el => {
     const k = el.dataset.rd, M = METRICS[k]; const a = seriesOf(A, k)[d], b = seriesOf(B, k)[d];
-    const df = a != null && b != null ? b - a : null; const pct = a != null && b != null && a > 0 ? (b - a) / a * 100 : null;
-    el.innerHTML = `<span style="color:var(--a)">A ${fmt(a, M.fmt)}</span><span style="color:var(--b)">B ${fmt(b, M.fmt)}</span><span>B−A ${df == null ? '—' : (df > 0 ? '+' : '') + fmt(df, M.fmt)}</span>${pct != null ? `<span>${pct > 0 ? '+' : ''}${pct.toFixed(1)}%</span>` : ''}`;
+    const u = isPctUnit(M) ? '%' : '';
+    el.innerHTML = `<span style="color:var(--a)">A ${fmt(a, M.fmt)}${u}</span><span style="color:var(--b)">B ${fmt(b, M.fmt)}${u}</span><span>${a != null && b != null && Math.abs(b - a) >= 0.5 * 10 ** -(M.fmt ?? 1) ? 'B−A ' : ''}${dText(a, b, M)}</span>`;
   });
 }
 function anLog() {

@@ -493,6 +493,61 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
   .twin { grid-template-columns: minmax(0, 1fr); }
   .twin .sc.hide-m { display: none; }
 }
+
+/* ---------- 모바일 공통 조작 (2차) ---------- */
+.tbday { display: none; }
+.mapzoom2 { position: absolute; right: 10px; top: 10px; z-index: 3; display: flex; gap: 6px; }
+.mapzoom2 .btn { background: rgba(16,25,21,.88); }
+.rerun { margin: 12px 0; }
+.rerun h3 { margin: 0 0 4px; font-size: 16px; }
+.rerun .ctl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 10px 0; }
+.rerun .numu { display: inline-flex; align-items: center; gap: 6px; } .rerun .numu input { width: 80px; }
+.rerun .tgt { font-size: 12.5px; color: var(--muted); margin: 6px 0 0; }
+.abtabs button .tn { font-weight: 400; color: var(--muted); }
+.applybar .tgt { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.track .mk { cursor: pointer; } .track .mk::before { content: ""; position: absolute; inset: -12px; }
+@media (max-width: 860px) {
+  #lab.on, #analysis.on { height: 100dvh; }
+  #lab .topbar .mainnav { display: none; }
+  #lab .topbar .wname { display: block !important; flex: 1 1 auto; font-size: 14.5px; }
+  #lab .topbar .grow { display: none; }
+  .tbday { display: inline-block; flex: none; font-size: 13px; color: var(--muted); }
+  #lab .ov.tl .mworld, #lab .ov.tl .daybadge { display: none !important; }
+  .ov.tr { top: 10px; } .ov.tc { top: 156px; } #lab .pastbanner { display: none !important; }
+  .tl-date b { overflow: hidden; text-overflow: ellipsis; display: block; }
+  .tl-more-body .seg button { min-width: 44px; min-height: 44px; } .tl-more-body input { min-height: 44px; font-size: 16px; }
+  .topbar .btn, .tl .btn, .mapzoom .btn, .mapzoom2 .btn, #viewSeg button, #camSeg button, .anctl .btn, .anctl .seg button, .abtabs button, .nextbox .btn, .rerun .btn, .applybar .btn { min-height: 44px; }
+  .tl-play .btn.icon, .mapzoom .btn.icon, .mapzoom2 .btn.icon { min-width: 44px; width: 44px; height: 44px; font-size: 18px; }
+  .rail button { min-height: 48px; }
+  .tl .row1 { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+  .tl .row1 > .grow { display: none; }
+  .tl .row1 > .tl-play { grid-column: 1; } .tl .row1 > .tl-date { grid-column: 2; } .tl .row1 > .tl-more { grid-column: 3; grid-row: 1; }
+  .tl .row1 > .pastnote { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+  .tl .row1 > .pastnote[hidden] { display: none; }
+  .tl .row1 > #tFork { grid-column: 1 / 3; } .tl .row1 > #tCompare { grid-column: 3; }
+  .tl .row1 > #tFork.main { grid-column: 1 / 3; } .tl .row1 > #tCompare.main { grid-column: 2 / -1; } .tl .row1 > #tCompare.main ~ * {}
+  .tl .row1:has(#tCompare.main) > #tFork { grid-column: 1; }
+  .track { height: 50px; } .track .rail-bg, .track .rec { top: 22px; height: 8px; border-radius: 4px; }
+  .track .head { top: 10px; height: 32px; } .track .head::after { top: -6px; left: -9px; width: 20px; height: 20px; }
+  .track .mk { top: 33px; width: 12px; height: 12px; } .track .mk.fork { top: 6px; width: 13px; height: 13px; }
+  .track .ticks span { top: -6px; }
+  #lab.panel-open .side { bottom: max(calc(58px + env(safe-area-inset-bottom, 0px)), var(--kb, 0px)); max-height: min(62dvh, calc(var(--vvh, 100dvh) - 110px)); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .applybar { flex-wrap: wrap; padding-bottom: 12px; }
+  .var .ctl input[type=range] { height: 32px; }
+  .var .numu input { min-height: 40px; font-size: 16px; }
+  .mapzoom { right: 10px; bottom: 10px; }
+  #abar { padding-top: 6px; padding-bottom: 6px; } #abar .vs { display: none; } #abar .sel { flex: 1 1 0; min-width: 0; } #abar .sel select { width: 100%; min-width: 0; } #abar > span[style] { display: none; }
+  .anhead .w, .anhead .tagA, .anhead .tagB, .anhead > .vs { display: none; }
+  .anhead { font-size: 13.5px; } .anhead .c { color: var(--text); }
+  .anctl input[type=range] { flex: 1 1 100%; order: 9; height: 36px; }
+  .keynums.has3 .kn.kc { display: none; }
+  .twin .sc { height: min(58vh, 520px); }
+  #anBack .lng { display: none; }
+  #analysis select, #analysis .btn, #analysis .seg button, #analysis .chip, #analysis details > summary { min-height: 44px; }
+  #analysis details > summary { display: flex; align-items: center; } #analysis .seg button { min-width: 44px; }
+  .abtabs button .tn { display: none; } .twin .sc .lab { display: none; }
+  .sclg { left: 10px; right: auto; max-width: calc(100% - 20px); flex-wrap: wrap; }
+}
 @media (max-width: 520px) {
   .nav { flex-wrap: wrap; height: auto; min-height: 64px; padding: 10px 0; row-gap: 6px; }
   .nav .mainnav { width: 100%; overflow-x: auto; }
@@ -557,7 +612,7 @@ details.more > summary:hover, details.more[open] > summary { color: var(--text);
     </a>
     <nav class="mainnav" aria-label="주 메뉴"></nav>
     <span class="sep hide-m"></span>
-    <span class="wname" id="tbName">세계</span>
+    <span class="wname" id="tbName">세계</span><span class="tbday mono" id="tbDay"></span>
     <div class="info" id="tbInfo"></div>
     <span class="grow"></span>
     <span class="chip hide-m" id="tbPlay">정지</span>
